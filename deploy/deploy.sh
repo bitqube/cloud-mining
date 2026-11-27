@@ -20,7 +20,7 @@ rsync -az --delete -e "${SSH[*]}" \
   --include .env.example \
   --exclude .git --exclude node_modules --exclude .next --exclude .data \
   --exclude coverage --exclude tsconfig.tsbuildinfo \
-  --exclude .env --exclude '.env.*' \
+  --exclude .env --exclude '.env.*' --exclude '*.swp' --exclude '*.swo' \
   ./ "$HOST:$DIR/"
 
 "${SSH[@]}" "$HOST" "cd $DIR && test -f .env || { echo 'missing $DIR/.env on the server' >&2; exit 1; }
