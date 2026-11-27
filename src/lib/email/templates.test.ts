@@ -36,6 +36,22 @@ describe("email templates", () => {
     expect(orderEmail("order.paid", own).text).toContain("my.pool.io:3333 as me.rig");
   });
 
+  it("words a whole-rig order as the customer's own rig, not a shared slot", () => {
+    const whole = { ...order, sharePct: "100", hashrateMh: "1000", slotMinutes: 4320, days: 3, hours: 72 } as unknown as OrderForEmail;
+    const paid = orderEmail("order.paid", whole);
+    expect(paid.text).toContain("rented for you alone, for 3 days");
+    expect(paid.text).not.toContain("share a full-power");
+    const rigTimes = [{ startsAt: new Date("2026-10-20T12:00:00Z"), endsAt: new Date("2026-10-23T12:00:00Z") }];
+    const scheduled = orderEmail("order.scheduled", whole, { slots: rigTimes });
+    expect(scheduled.subject).toBe("Order abcd1234: your rig is rented");
+    expect(scheduled.text).toContain("2026-10-20 12:00 UTC → 2026-10-23 12:00 UTC");
+    expect(scheduled.text).not.toMatch(/shared|slot/i);
+    const placed = orderEmail("order.placed", whole, { crypto: { currency: "BTC", amount: "0.002", address: "bc1q", until: rigTimes[0].endsAt, usd: "40.00" } });
+    expect(placed.subject).toBe("Order abcd1234: send 0.002 BTC to confirm it");
+    // A shared-slot order keeps its wording.
+    expect(orderEmail("order.paid", order).text).toContain("share a full-power");
+  });
+
   it("explains a part payment in BTQ", () => {
     const e = orderEmail("order.placed", order, { btq: { amount: "100", address: "Baddr", until: slots[0].endsAt, usd: "2.07" } });
     expect(e.text).toContain("You're paying $2.07 of this order in BTQ");

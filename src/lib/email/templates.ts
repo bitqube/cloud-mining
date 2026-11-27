@@ -292,7 +292,7 @@ export function welcomeEmail(user: Pick<User, "name">): Content {
         list: [
           ["Pick a coin and a plan", "Choose how much hashrate and for how many days. You see the exact price before you pay."],
           ["Pay", "Your quote is locked for 15 minutes while you check out."],
-          ["Mine to your wallet", "A full-power rig mines for you during your slot; the pool pays your address directly."],
+          ["Mine to your wallet", "A full-power rig mines with your address; the pool pays you directly."],
         ],
       },
       { button: { label: "Buy hashrate", url: `${appUrl()}/buy` } },
@@ -343,8 +343,12 @@ export interface OrderEmailExtra {
 
 export type OrderForEmail = Order & { coin: Pick<Coin, "id" | "name" | "unit" | "unitMh"> };
 
-const slotRows = (slots: Array<{ startsAt: Date; endsAt: Date }>): Array<[string, string]> =>
-  slots.map((x, i) => [slots.length > 1 ? `Slot ${i + 1}` : "Your slot", `${dateTime(x.startsAt)} → ${dateTime(x.endsAt).slice(11)}`]);
+// A whole-rig order's one "slot" is its rig's whole rental, which can span days.
+const slotRows = (slots: Array<{ startsAt: Date; endsAt: Date }>, whole = false): Array<[string, string]> =>
+  slots.map((x, i) => [
+    whole ? "Your rig" : slots.length > 1 ? `Slot ${i + 1}` : "Your slot",
+    `${dateTime(x.startsAt)} → ${whole ? dateTime(x.endsAt) : dateTime(x.endsAt).slice(11)}`,
+  ]);
 
 export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: OrderEmailExtra = {}): Content {
   const ref = order.id.slice(-8);
@@ -367,6 +371,9 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
     order.poolHost ? ["Your pool", `${order.poolHost}:${order.poolPort} as ${order.poolUser}`] : ["Payout address", order.payoutAddress],
   ];
   const isBtq = order.coin.id === "BTQ";
+  // A whole rig (100% package) is the customer's own; anything less shares one in slots.
+  const whole = Number(order.sharePct?.toString() ?? 0) >= 100;
+  const booked = whole ? "Your rig is rented" : "Your slot is booked";
   const watch = isBtq
     ? { label: "Watch it on pool.bitqube.org", url: POOL_URL }
     : undefined;
@@ -417,15 +424,15 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         return render({
           ...base,
           subject: `Order ${ref}: send ${extra.btq.amount} BTQ to confirm it`,
-          preheader: `Send ${extra.btq.amount} BTQ before ${dateTime(extra.btq.until)}. Your slot is booked once payment confirms.`,
+          preheader: `Send ${extra.btq.amount} BTQ before ${dateTime(extra.btq.until)}. ${booked} once payment confirms.`,
           eyebrow: "Awaiting BTQ payment",
           tone: "accent",
           heading: part ? "Send the BTQ part of your payment" : "One step left: send your BTQ",
           blocks: [
             { steps: 0 },
             part
-              ? `You're paying $${extra.btq.usd} of this order in BTQ. Send the exact amount below from your BitQube wallet to this order's own payment address; the rest is paid the way you chose at checkout. Your slot is booked once both parts are confirmed.`
-              : "Your order is reserved. Send the exact amount below from your BitQube wallet to this order's own payment address. Your slot is booked as soon as the payment has confirmed on the BitQube network, usually within about ten minutes of sending.",
+              ? `You're paying $${extra.btq.usd} of this order in BTQ. Send the exact amount below from your BitQube wallet to this order's own payment address; the rest is paid the way you chose at checkout. ${booked} once both parts are confirmed.`
+              : `Your order is reserved. Send the exact amount below from your BitQube wallet to this order's own payment address. ${booked} as soon as the payment has confirmed on the BitQube network, usually within about ten minutes of sending.`,
             { stats: [["Send exactly", `${extra.btq.amount} BTQ`]] },
             {
               rows: [
@@ -446,7 +453,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
       return render({
         ...base,
         subject: `Order ${ref} received`,
-        preheader: `${rate} of ${coin} for ${days}. Your slot is booked as soon as payment is confirmed.`,
+        preheader: `${rate} of ${coin} for ${days}. ${booked} as soon as payment is confirmed.`,
         eyebrow: "Order received",
         tone: "accent",
         heading: "We've got your order",
@@ -462,14 +469,18 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
       return render({
         ...base,
         subject: `Payment confirmed for order ${ref}`,
-        preheader: `Payment received. Your ${minutesLabel(order.slotMinutes)} of rig time is booked on a shared ${coin} rig.`,
+        preheader: whole
+          ? `Payment received. A ${coinHashrate(order.rigMh, unit)} ${coin} rig is being rented for you for ${days}.`
+          : `Payment received. Your ${minutesLabel(order.slotMinutes)} of rig time is booked on a shared ${coin} rig.`,
         eyebrow: "Payment confirmed",
         tone: "accent",
         heading: "Payment received. Your time is booked.",
         blocks: [
           { steps: 1 },
-          `Your payment is confirmed and your rig time is booked. You share a full-power ${coin} rig with other customers: it is rented for 24 hours and mines for each customer in turn. ${rate} for ${days} is the same total work as ${rigTime}, and that is your slot.`,
-          "We'll email your slot times as soon as the rig is rented.",
+          whole
+            ? `Your payment is confirmed. A full-power ${coin} rig (${coinHashrate(order.rigMh, unit)}) is being rented for you alone, for ${days}. It mines with your ${order.poolHost ? "pool login" : "address as the worker"} the whole time.`
+            : `Your payment is confirmed and your rig time is booked. You share a full-power ${coin} rig with other customers: it is rented for 24 hours and mines for each customer in turn. ${rate} for ${days} is the same total work as ${rigTime}, and that is your slot.`,
+          whole ? "We'll email you as soon as it starts, usually within minutes." : "We'll email your slot times as soon as the rig is rented.",
           { stats },
           { rows },
           { button: view },
@@ -478,16 +489,18 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
     case "order.scheduled":
       return render({
         ...base,
-        subject: `Order ${ref}: your mining slot is scheduled`,
+        subject: whole ? `Order ${ref}: your rig is rented` : `Order ${ref}: your mining slot is scheduled`,
         preheader: extra.slots?.[0] ? `Your rig time starts ${dateTime(extra.slots[0].startsAt)}.` : "Your rig time is scheduled.",
         eyebrow: "Scheduled",
         tone: "accent",
-        heading: "Your slot is scheduled",
+        heading: whole ? "Your rig is rented" : "Your slot is scheduled",
         blocks: [
           { steps: 2 },
-          `The shared ${coin} rig is rented. During your slot it mines with your ${order.poolHost ? "pool login" : "address as the worker"}, so the pool pays you directly. Times are in UTC.`,
+          whole
+            ? `Your ${coin} rig is rented and mines with your ${order.poolHost ? "pool login" : "address as the worker"} until the end time below, so the pool pays you directly. Times are in UTC.`
+            : `The shared ${coin} rig is rented. During your slot it mines with your ${order.poolHost ? "pool login" : "address as the worker"}, so the pool pays you directly. Times are in UTC.`,
           { stats },
-          { rows: [...slotRows(extra.slots ?? []), ...rows] },
+          { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
           { button: view },
         ],
       });
@@ -495,14 +508,14 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
       return render({
         ...base,
         subject: `Order ${ref} is mining`,
-        preheader: `Your slot is live: a full ${coinHashrate(order.rigMh, unit)} rig is mining ${coin} for you.`,
+        preheader: `${whole ? "Your rig" : "Your slot"} is live: a full ${coinHashrate(order.rigMh, unit)} rig is mining ${coin} for you.`,
         eyebrow: "Live",
         tone: "ok",
-        heading: "Your slot is live",
+        heading: whole ? "Your rig is live" : "Your slot is live",
         blocks: [
           { steps: 3, tone: "ok" },
           `The rig is mining ${coin} for you right now. The pool pays your ${order.poolHost ? "account" : "address"} directly, so there's nothing to claim.`,
-          { rows: [...slotRows(extra.slots ?? []), ...rows] },
+          { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
           {
             note: "Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. Look up your address on the pool to follow your worker and payouts.",
           },

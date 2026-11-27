@@ -142,15 +142,32 @@ export function BuyForm({
         </div>
 
         <div className="border-t border-line pt-6 text-sm leading-relaxed text-muted">
-          <p>
-            <span className="font-medium text-text">How it works.</span> We rent one full-power {coin.name} rig ({rig}) for 24 hours and
-            share it in time slots. {rate(plan)} for a day is the same total work as {rig} for {minutesLabel(plan.minutesPerDay)}, so that
-            is your slot: the pool shows about {rig} for you during it, and nothing outside it.
-          </p>
-          <p className="mt-3">
-            The rig is rented once enough of its day is sold, usually within hours; we email your slot times. Rewards are not guaranteed,
-            and rented hashrate often earns less than it costs. Spend only what you can afford to lose.
-          </p>
+          {plan.sharePct >= 100 ? (
+            <>
+              <p>
+                <span className="font-medium text-text">How it works.</span> You get a whole full-power {coin.name} rig ({rig}) of your own
+                for every day you buy. It is rented for you as soon as your payment confirms, usually within minutes, and mines with your
+                address on the pool the whole time, so the pool pays what it finds straight to your wallet. We email you when it starts and
+                when it ends.
+              </p>
+              <p className="mt-3">
+                Pay in Bitcoin or Ethereum. Rewards are not guaranteed, and rented hashrate often earns less than it costs. Spend only what
+                you can afford to lose.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                <span className="font-medium text-text">How it works.</span> We rent one full-power {coin.name} rig ({rig}) for 24 hours and
+                share it in time slots. {rate(plan)} for a day is the same total work as {rig} for {minutesLabel(plan.minutesPerDay)}, so
+                that is your slot: the pool shows about {rig} for you during it, and nothing outside it.
+              </p>
+              <p className="mt-3">
+                The rig is rented once enough of its day is sold, usually within hours; we email your slot times. Rewards are not
+                guaranteed, and rented hashrate often earns less than it costs. Spend only what you can afford to lose.
+              </p>
+            </>
+          )}
         </div>
       </section>
 

@@ -11,6 +11,13 @@ import { CryptoPaymentCard } from "./crypto-payment";
 export const dynamic = "force-dynamic";
 
 // Events customers see; internal ones (costs, admin notes, provider errors) stay hidden.
+// A whole-rig order (its own rig, not shared) words a few of them differently.
+const WHOLE_RIG_EVENTS: Record<string, string> = {
+  "order.booked": "Rig booked for you",
+  "rig.rented": "Rig rented, mining times set",
+  "slot.started": "Your rig started mining",
+  "slot.rebooked": "Lost rig time rebooked",
+};
 const PUBLIC_EVENTS: Record<string, string> = {
   "order.created": "Order placed",
   "payment.seen": "Payment seen on the BitQube network",
@@ -62,6 +69,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const otherPending =
     order.status === "PENDING_PAYMENT" ? live.filter((p) => p.method !== "BTQ" && p.status === "PENDING" && !p.payAddress) : [];
   const mining = order.slots.find((s) => s.status === "MINING");
+  const whole = Number(order.sharePct) >= 100;
+  const events: Record<string, string> = whole ? { ...PUBLIC_EVENTS, ...WHOLE_RIG_EVENTS } : PUBLIC_EVENTS;
 
   return (
     <Page title={`Order ${order.id.slice(-8)}`} actions={<StatusBadge status={order.status} />}>
@@ -83,12 +92,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </dl>
           </Card>
           {order.slots.length > 0 && (
-            <Card title="Your slots">
+            <Card title={whole ? "Your rig" : "Your slots"}>
               <ul className="space-y-2 text-sm">
                 {order.slots.map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-3 border-b border-line pb-2 last:border-0">
                     <div>
-                      <div className="num">{s.startsAt ? `${dateTime(s.startsAt)} → ${dateTime(s.endsAt)}` : "Time set when the rig is rented"}</div>
+                      <div className="num">{s.startsAt ? `${dateTime(s.startsAt)} → ${dateTime(s.endsAt)}` : whole ? "Starts when your rig is rented, usually within minutes of payment" : "Time set when the rig is rented"}</div>
                       <div className="text-xs text-muted">{minutesLabel(s.minutes)}</div>
                     </div>
                     <span
@@ -131,12 +140,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <Card title="Timeline">
             <ol className="space-y-3 text-sm">
               {order.events
-                .filter((e) => PUBLIC_EVENTS[e.type])
+                .filter((e) => events[e.type])
                 .map((e) => (
                   <li key={e.id} className="flex gap-3">
                     <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent" />
                     <div>
-                      <div>{PUBLIC_EVENTS[e.type]}</div>
+                      <div>{events[e.type]}</div>
                       <div className="text-xs text-muted">{dateTime(e.createdAt)}</div>
                     </div>
                   </li>
@@ -147,7 +156,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <Card title="Track your mining">
               <p className="text-sm text-muted">
                 {order.poolHost ? (
-                  <>Your pool&apos;s dashboard shows shares and payouts during your slots.</>
+                  <>Your pool&apos;s dashboard shows shares and payouts{whole ? "" : " during your slots"}.</>
                 ) : order.coinId === "BTQ" ? (
                   <>
                     Look up your address on{" "}
@@ -158,8 +167,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   </>
                 ) : (
                   <>
-                    Look up your address on <span className="font-mono">{order.coin.poolHost}</span> to see shares and payouts during your
-                    slots.
+                    Look up your address on <span className="font-mono">{order.coin.poolHost}</span> to see shares and payouts
+                    {whole ? "" : " during your slots"}.
                   </>
                 )}
               </p>

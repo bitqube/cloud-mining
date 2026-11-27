@@ -7,16 +7,16 @@ import { hashrate } from "@/lib/format";
 import { networkStats } from "@/lib/network";
 
 const STEPS = [
-  ["Choose a plan", "Pick a coin, a share of a full-power rig and how many days, from one day to a month."],
+  ["Choose your rig", "Pick a coin and how many days you want a full-power rig of your own, from one day to a month."],
   ["Lock a live price", "We price it against the global hashrate market right now and hold it for 15 minutes."],
-  ["Pay", "Card, USDT, or part in BTQ. Your rig time is booked the moment payment confirms."],
-  ["Mine to your wallet", "During your slot the rig mines on the pool with your address. The pool pays you directly."],
+  ["Pay in crypto", "Bitcoin or Ethereum. Your rig is rented for you the moment payment confirms."],
+  ["Mine to your wallet", "The rig mines on the pool with your address for the whole contract. The pool pays you directly."],
 ];
 
 const FEATURES = [
   {
     title: "Your keys, your coins",
-    body: "Mined coins never touch us. During your slot the rig mines with your address as the worker, so payouts land in your wallet.",
+    body: "Mined coins never touch us. Your rig mines with your address as the worker, so payouts land in your wallet.",
     icon: "M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6l7-3z M9 12l2 2 4-4",
   },
   {
@@ -84,8 +84,8 @@ export default async function Home() {
             <span className="text-gradient">from the cloud.</span>
           </h1>
           <p className="rise mt-6 max-w-xl text-lg leading-relaxed text-muted" style={{ "--d": "160ms" } as React.CSSProperties}>
-            Rent time on full-power rigs for BitQube and other top coins. Your slot mines under your own address, so every coin it
-            finds is paid straight to you. No hardware, no heat, no custody.
+            Rent full-power rigs for BitQube and other top coins. Your rig mines under your own address, so every coin it finds is
+            paid straight to you. No hardware, no heat, no custody.
           </p>
           <div className="rise mt-8 flex flex-wrap gap-3" style={{ "--d": "240ms" } as React.CSSProperties}>
             <ButtonLink href="/buy" className="px-6 py-3">
