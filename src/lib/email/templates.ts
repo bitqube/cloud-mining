@@ -336,6 +336,8 @@ export interface OrderEmailExtra {
   deliveredPct?: string; // order.partial
   // order.placed with a BTQ part: what to send where. usd is the BTQ part's dollar value.
   btq?: { amount: string; address: string; until: Date; usd?: string };
+  // order.placed with a BTC/ETH part (NOWPayments): what to send where.
+  crypto?: { currency: "BTC" | "ETH"; amount: string; address: string; until: Date; usd: string };
   slots?: Array<{ startsAt: Date; endsAt: Date }>; // order.scheduled / order.active
 }
 
@@ -372,6 +374,44 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
 
   switch (kind) {
     case "order.placed":
+      if (extra.crypto) {
+        const c = extra.crypto;
+        const both = !!extra.btq;
+        return render({
+          ...base,
+          subject: both ? `Order ${ref}: send ${c.amount} ${c.currency} and ${extra.btq!.amount} BTQ to confirm it` : `Order ${ref}: send ${c.amount} ${c.currency} to confirm it`,
+          preheader: `Send ${c.amount} ${c.currency} before ${dateTime(c.until)}. Mining starts once payment confirms.`,
+          eyebrow: `Awaiting ${c.currency} payment`,
+          tone: "accent",
+          heading: both ? "Send your payment in two parts" : `One step left: send your ${c.currency}`,
+          blocks: [
+            { steps: 0 },
+            `Send the exact amount below to this order's own payment address before the time runs out; the amount is only held until then. Mining starts as soon as the payment has confirmed on the ${c.currency === "BTC" ? "Bitcoin" : "Ethereum"} network.`,
+            { stats: [["Send exactly", `${c.amount} ${c.currency}`]] },
+            {
+              rows: [
+                ["To address", c.address],
+                ...(c.currency === "ETH" ? ([["Network", "Ethereum mainnet"]] as Array<[string, string]>) : []),
+                ["Pay before", dateTime(c.until)],
+                ...(both
+                  ? ([
+                      ["Also send", `${extra.btq!.amount} BTQ`],
+                      ["BTQ address", extra.btq!.address],
+                      ["BTQ before", dateTime(extra.btq!.until)],
+                    ] as Array<[string, string]>)
+                  : []),
+                ...rows.slice(0, 3),
+                ["Hashrate", `${rate} for ${days}`],
+                ["Price", usd(order.priceUsd)],
+              ],
+            },
+            {
+              note: "These addresses are for this order only. If your wallet or exchange takes its fee from the amount, add it on top. Payments that arrive late or short are not accepted automatically; our team will contact you.",
+            },
+            { button: { label: "Open payment page", url } },
+          ],
+        });
+      }
       if (extra.btq) {
         const part = extra.btq.usd && extra.btq.usd !== new Decimal(order.priceUsd.toString()).toFixed(2);
         return render({

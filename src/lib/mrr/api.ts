@@ -185,9 +185,15 @@ export const mrrApi = (c: MrrClient) => ({
   createPool: (p: StratumTarget & { type: string; name: string; notes?: string }) =>
     c.put<{ id: string }>("/account/pool", { ...p }),
   deletePools: (ids: string[]) => c.delete<unknown>(`/account/pool/${ids.join(";")}`),
-  createProfile: (name: string, algo: string) => c.put<{ pid: string }>("/account/profile", { name, algo }),
-  setProfilePool: (profileId: string, priority: 0 | 1 | 2 | 3 | 4, poolId: string) =>
-    c.put<ItemResult>(`/account/profile/${profileId}/${priority}`, { poolid: Number(poolId) }),
+  // MRR answers with the new profile's id as "pid" in its docs but "id" in practice.
+  createProfile: async (name: string, algo: string) => {
+    const r = await c.put<{ pid?: string | number; id?: string | number }>("/account/profile", { name, algo });
+    const pid = r?.pid ?? r?.id;
+    if (pid === undefined || pid === null || pid === "") throw new Error(`MRR created no profile id: ${JSON.stringify(r)}`);
+    return { pid: String(pid) };
+  },
+  setProfilePool: async (profileId: string, priority: 0 | 1 | 2 | 3 | 4, poolId: string) =>
+    assertAllOk(await c.put<ItemResult>(`/account/profile/${profileId}/${priority}`, { poolid: Number(poolId) }), "set profile pool"),
   deleteProfile: (id: string) => c.delete<unknown>(`/account/profile/${id}`),
 
   rent: (p: {

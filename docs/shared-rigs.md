@@ -44,8 +44,14 @@ BTQ plus the top mining coins (BTC, LTC, DOGE, KAS, ETC, XMR, ZEC, RVN, DASH, ER
 
 Customers may use their own pool for coins that allow it (not BTQ, whose rigs are matched to pool.bitqube.org's ports by difficulty).
 
-## BTQ payments
+## Whole rigs (1 GH/s contracts)
 
-Admin → BTQ turns BTQ payments on or off and sets the most of a price payable in BTQ (`btq.maxSharePct`). At checkout the customer chooses how much to pay in BTQ (0% up to that, and at most `btq.maxOrderUsd`), and pays the rest by card or USDT. The order is paid once every part is confirmed. Until the card and USDT gateways are connected, an admin confirms those parts with "Mark paid" on the order. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
+A package of 100% is a whole rig. It isn't shared: once paid, it gets its own rig day as long as the order (a 3-day order is one 72-hour rental, not three rigs at once), which is rented on the worker's next tick because it is fully sold.
+
+## Payments
+
+Customers pay in **BTC or ETH through NOWPayments** (see [crypto-payments.md](crypto-payments.md)). While BTQ is on (Admin → BTQ), a fixed share of every price (`btq.sharePct`) is paid in BTQ to an address of the order's own and the rest in BTC or ETH; the share is lowered for an order if needed so the BTQ part stays within `btq.maxOrderUsd`. With BTQ off, the whole price is BTC or ETH. The order is paid once every part is confirmed. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
+
+**MRR balance check** (`mrr.balanceCheck`, Admin → Settings, on by default): an order is refused unless the MRR balance covers it on top of every rig already owed (rig days not yet rented, and orders paid or awaiting payment). Admins are alerted, at most every 6 hours, when orders are refused or the balance drops below what's owed.
 
 Code: `src/lib/slots.ts` (allocation, pure), `src/lib/coins.ts` (addresses, pools), `src/worker/jobs.ts` (book, rent, switch, finish).

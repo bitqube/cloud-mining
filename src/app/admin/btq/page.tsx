@@ -16,7 +16,11 @@ const RATE_STALE_HOURS = 24;
 const KEYPOOL_LOW = 500;
 
 const EDITABLE: Array<{ key: SettingKey; label: string; hint: string; step?: string }> = [
-  { key: "btq.maxSharePct", label: "Most of a price payable in BTQ (%)", hint: "Customers choose 0% up to this; the rest is paid by card or USDT. 100 = all of it." },
+  {
+    key: "btq.sharePct",
+    label: "Share of every price paid in BTQ (%)",
+    hint: "While BTQ is on, this part of each order is paid in BTQ and the rest in BTC or ETH. 100 = all of it. Lowered for an order when needed to stay within the BTQ cap below.",
+  },
   { key: "btq.usdRate", label: "BTQ price (USD)", hint: "Converts the BTQ part of a price into BTQ at checkout.", step: "any" },
   {
     key: "btq.priceMinUsd",
@@ -93,8 +97,8 @@ export default async function AdminBtq({ searchParams }: { searchParams: Promise
             </div>
             <p className="text-sm text-muted">
               {on
-                ? `Customers can pay up to ${settings["btq.maxSharePct"]}% of a price in BTQ (at most ${usd(settings["btq.maxOrderUsd"])} per order).`
-                : "Checkout offers card and USDT only. Orders already waiting for BTQ can still be paid."}
+                ? `${settings["btq.sharePct"]}% of every price is paid in BTQ (at most ${usd(settings["btq.maxOrderUsd"])} per order), the rest in BTC or ETH.`
+                : "Customers pay the whole price in BTC or ETH. Orders already waiting for BTQ can still be paid."}
             </p>
           </div>
           <form action={setSettingAction}>

@@ -11,13 +11,14 @@ export interface Settings {
   "pricing.slippagePct": number;
   "mrr.minRpi": number;
   "mrr.maxActiveCostUsd": number; // cap on what all rigs rented at once may cost (0 = no cap)
+  "mrr.balanceCheck": boolean; // refuse orders the MRR balance can't pay for, on top of what's already owed to rigs
   "orders.maxDays": number;
   "slots.minBookedPct": number; // a shared rig is rented once this share of its day is sold…
   "slots.maxWaitHours": number; // …or once its first booking has waited this long
   "slots.minSlotMinutes": number; // shortest piece an order is split into (each costs a pool switch)
   "kyc.required": boolean; // customers must pass identity verification (Didit) before ordering
   "btq.enabled": boolean; // BTQ offered at checkout
-  "btq.maxSharePct": number; // most of an order's price that may be paid in BTQ
+  "btq.sharePct": number; // share of every order's price paid in BTQ while BTQ is on; the rest in BTC/ETH
   "btq.usdRate": Decimal; // BTQ price, converts the BTQ part of a price (set by hand, or by the VinDAX feed)
   "btq.priceAuto": boolean; // keep btq.usdRate updated from VinDAX (lib/btq/price-feed)
   "btq.priceMinUsd": number; // the feed's price is not used below this (0 = no floor)
@@ -35,13 +36,14 @@ export const DEFAULTS: Settings = {
   "pricing.slippagePct": DEFAULT_SLIPPAGE_PCT,
   "mrr.minRpi": 80,
   "mrr.maxActiveCostUsd": 500,
+  "mrr.balanceCheck": true,
   "orders.maxDays": 30,
   "slots.minBookedPct": 50,
   "slots.maxWaitHours": 12,
   "slots.minSlotMinutes": 30,
   "kyc.required": false,
   "btq.enabled": false,
-  "btq.maxSharePct": 100,
+  "btq.sharePct": 20,
   "btq.usdRate": new Decimal(0),
   "btq.priceAuto": false,
   "btq.priceMinUsd": 0,
@@ -70,13 +72,14 @@ const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "pricing.slippagePct": num(0, 50),
   "mrr.minRpi": num(0, 100),
   "mrr.maxActiveCostUsd": num(0, 1_000_000),
+  "mrr.balanceCheck": bool,
   "orders.maxDays": num(1, 365),
   "slots.minBookedPct": num(0, 100),
   "slots.maxWaitHours": num(0, 168),
   "slots.minSlotMinutes": num(5, 720),
   "kyc.required": bool,
   "btq.enabled": bool,
-  "btq.maxSharePct": num(1, 100),
+  "btq.sharePct": num(1, 100),
   "btq.usdRate": (raw) => {
     const d = new Decimal(raw);
     if (!d.isFinite() || d.lt(0)) throw new Error("must be a non-negative number");

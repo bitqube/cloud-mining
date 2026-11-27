@@ -70,7 +70,7 @@ async function paidOrder(sharePct: number, days = 1) {
       hours: 24 * days, costUsd: cost, multiplier: 2, multiplierSource: "global", priceUsd: cost * 2, expiresAt: new Date(Date.now() + 60_000),
     },
   });
-  const order = await createOrderFromQuote(db, { quoteId: quote.id, userId: user.id, payoutAddress: CUSTOMER, method: "USDT", btqSharePct: 0 });
+  const order = await createOrderFromQuote(db, { quoteId: quote.id, userId: user.id, payoutAddress: CUSTOMER, method: "USDT" });
   await markPaid(db, order.id, { method: "MANUAL", by: "test" });
   return order;
 }
@@ -145,6 +145,30 @@ describe.skipIf(!url)("worker jobs (integration)", () => {
     expect(await completeFinishedOrders(deps(f.p))).toBe(2);
     expect((await order(a.id)).status).toBe("COMPLETED");
     expect(await emailKinds(a.id)).toEqual(["order.placed:customer", "order.paid:customer", "order.scheduled:customer", "order.active:customer", "order.completed:customer"]);
+  });
+
+  it("rents a whole-rig order of several days as one rig for all its days, straight away", async () => {
+    await setting("provisioning.enabled", "true");
+    const small = await paidOrder(25); // an open shared day exists; the whole rig must not join it
+    const big = await paidOrder(100, 3);
+    const f = fakeProvider();
+    await bookPaidOrders(deps(f.p));
+    const bigSlots = (await order(big.id)).slots;
+    expect(bigSlots).toHaveLength(1);
+    expect(bigSlots[0].minutes).toBe(3 * 1440);
+    const bigDay = await db.rigDay.findUniqueOrThrow({ where: { id: bigSlots[0].rigDayId } });
+    expect(bigDay.minutes).toBe(3 * 1440);
+    expect(bigDay.bookedMinutes).toBe(3 * 1440);
+    expect(bigDay.maxCostUsd.toFixed(2)).toBe(new Decimal(RIG_DAY_USD).mul(1.2).mul(1.1).mul(3).toFixed(2)); // 3 days × 1.32
+
+    await rentRigDays(deps(f.p));
+    // Only the whole rig is due (100% sold); the 25% shared day keeps waiting.
+    expect(f.rented).toHaveLength(1);
+    expect(f.rented[0].hours).toBe(72);
+    expect(f.rented[0].hashrateMh.toNumber()).toBe(1000);
+    const rented = await order(big.id);
+    expect(rented.slots[0].endsAt!.getTime() - rented.slots[0].startsAt!.getTime()).toBe(72 * H);
+    expect((await order(small.id)).slots[0].startsAt).toBeNull();
   });
 
   it("waits for more buyers, then rents anyway once the first one has waited long enough", async () => {

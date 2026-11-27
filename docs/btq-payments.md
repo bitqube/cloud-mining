@@ -7,7 +7,7 @@ them out with `scripts/btq-sweep.sh`.
 
 ## How a BTQ order works
 
-1. **Checkout.** The customer chooses how much of the price to pay in BTQ (up to `btq.maxSharePct`); that part is converted at the BTQ price set in Admin → BTQ and rounded up to 0.01 BTQ. The rest is paid by card or USDT.
+1. **Checkout.** While BTQ is on, a fixed share of the price (`btq.sharePct`, Admin → BTQ) is paid in BTQ; that part is converted at the BTQ price and rounded up to 0.01 BTQ. The rest is paid in BTC or ETH through NOWPayments.
    - The node issues a new address, labelled `order <order id>` in its wallet.
    - The customer has the payment window (default 60 minutes) to send the amount.
 2. **Payment seen.** The worker checks the node every tick (30 s). Once the payment is in the mempool, the order page shows confirmation progress and the order is no longer cancelled for non-payment.

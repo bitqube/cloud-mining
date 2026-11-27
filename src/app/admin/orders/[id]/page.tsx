@@ -95,7 +95,15 @@ export default async function AdminOrder({
                   }
                 />
               ) : (
-                <Row key={p.id} k={`Payment ${p.method}`} v={`${usd(p.amountUsd)} · ${p.status}${p.providerRef ? ` · ${p.providerRef}` : ""}`} />
+                <Row
+                  key={p.id}
+                  k={`Payment ${p.method}`}
+                  v={
+                    `${usd(p.amountUsd)} · ${p.status}` +
+                    (p.amountAsset && p.payAddress ? ` · ${p.amountAsset.toFixed()} ${p.method}${p.receivedAsset ? ` (${p.receivedAsset.toFixed()} received)` : ""} to ${p.payAddress}` : "") +
+                    (p.providerRef ? ` · ${p.payAddress ? "NOWPayments " : ""}${p.providerRef}` : "")
+                  }
+                />
               ),
             )}
           </dl>

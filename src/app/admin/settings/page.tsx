@@ -57,6 +57,21 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
             </form>
           </Card>
         ))}
+        <Card>
+          <form action={setSettingAction} className="space-y-2">
+            <input type="hidden" name="key" value="mrr.balanceCheck" />
+            <input type="hidden" name="value" value={settings["mrr.balanceCheck"] ? "false" : "true"} />
+            <div className="text-sm font-medium">
+              MRR balance check is{" "}
+              <span className={settings["mrr.balanceCheck"] ? "text-ok" : "text-warn"}>{settings["mrr.balanceCheck"] ? "ON" : "OFF"}</span>
+            </div>
+            <Button variant="secondary">{settings["mrr.balanceCheck"] ? "Turn off" : "Turn on"}</Button>
+            <p className="text-xs text-muted">
+              While on, an order is refused unless the MRR balance covers it on top of every rig already owed to customers, and admins are told
+              when the balance runs short. Keeps us from taking money for rigs we can&apos;t rent.
+            </p>
+          </form>
+        </Card>
       </div>
     </Page>
   );

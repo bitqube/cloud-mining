@@ -7,11 +7,14 @@ import { btqWalletFromEnv } from "../lib/btq/wallet";
 import { db } from "../lib/db";
 import { smtpSender } from "../lib/email/mailer";
 import { deliverPendingEmails } from "../lib/email/outbox";
-import { buildMrrProvider } from "../lib/providers";
+import { nowPaymentsFromEnv } from "../lib/nowpayments/client";
+import { pollNowPayments } from "../lib/nowpayments/service";
+import { buildMrrProvider, mrrBalanceUsd } from "../lib/providers";
 import { ProviderRouter } from "../lib/providers/router";
 import {
   bookPaidOrders,
   cancelUnpaidOrders,
+  checkMrrBalance,
   completeFinishedOrders,
   finishRigDays,
   flagStuckRenting,
@@ -42,14 +45,18 @@ async function main() {
 
   const send = smtpSender();
   const wallet = btqWalletFromEnv();
+  const crypto = nowPaymentsFromEnv();
   log(
-    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}`,
+    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}${crypto ? "" : "; NOWPAYMENTS_* not set, BTC/ETH payments off"}`,
   );
   for (let tick = 0; !stopping; tick++) {
     const jobs: Array<[string, () => Promise<number>]> = [];
     if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["price", () => refreshBtqPrice(db, log)]);
     // First, so an order paid in BTQ this tick is booked this tick.
     if (wallet) jobs.push(["btq", () => watchBtqPayments(db, wallet, log)]);
+    // NOWPayments tells us by IPN; this catches any that got lost.
+    if (crypto && tick % POLL_EVERY_TICKS === 0) jobs.push(["nowpayments", () => pollNowPayments(db, crypto, log)]);
+    if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["mrr-balance", () => checkMrrBalance(deps, mrrBalanceUsd)]);
     if (tick % POLL_EVERY_TICKS === 0) jobs.push(["poll", () => pollActiveRentals(deps)]);
     jobs.push(
       ["book", () => bookPaidOrders(deps)],

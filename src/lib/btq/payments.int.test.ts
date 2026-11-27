@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { cancelUnpaidOrders, type WorkerDeps } from "../../worker/jobs";
-import { createOrderFromQuote, markPaid, OrderError } from "../order-service";
+import { createOrderFromQuote, markPaid } from "../order-service";
 import { watchBtqPayments } from "./payments";
 import type { BtqWallet, Received } from "./wallet";
 
@@ -53,6 +53,7 @@ const setting = (key: string, value: string) => db.setting.upsert({ where: { key
 
 // A BTQ order for $50 at $0.01/BTQ = 5000 BTQ; with btqShare < 100 the rest is paid by card.
 async function btqOrder(f: ReturnType<typeof fakeWallet>, priceUsd = 50, btqShare = 100) {
+  await setting("btq.sharePct", String(btqShare));
   const user = await db.user.create({ data: { email: `u${Date.now()}${Math.random()}@x.io`, passwordHash: "x" } });
   const quote = await db.quote.create({
     data: {
@@ -75,8 +76,7 @@ async function btqOrder(f: ReturnType<typeof fakeWallet>, priceUsd = 50, btqShar
     quoteId: quote.id,
     userId: user.id,
     payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY",
-    method: btqShare < 100 ? "STRIPE" : null,
-    btqSharePct: btqShare,
+    method: "STRIPE",
     btqWallet: f.w,
   });
   const payment = await db.payment.findFirstOrThrow({ where: { orderId: order.id, method: "BTQ" } });
@@ -116,18 +116,33 @@ describe.skipIf(!url)("BTQ payments (integration)", () => {
     expect(placed.text).toContain(a.address);
   });
 
-  it("refuses BTQ when it is off, unpriced, over the share or over the cap", async () => {
+  it("pays a fixed share in BTQ, less when the cap needs it, and none when BTQ is off or unpriced", async () => {
     const f = fakeWallet();
-    await setting("btq.maxOrderUsd", "40");
-    await expect(btqOrder(f, 50)).rejects.toThrow(/At most \$40/);
-    await setting("btq.maxSharePct", "50");
-    await expect(btqOrder(f, 30, 60)).rejects.toThrow(/At most 50%/);
+    const btqPart = async (orderId: string) => (await db.payment.findFirst({ where: { orderId, method: "BTQ" } }))?.amountUsd.toFixed(2);
+    const rest = async (orderId: string) => (await db.payment.findFirstOrThrow({ where: { orderId, method: "STRIPE" } })).amountUsd.toFixed(2);
+    const orderOnly = async (price: number, share: number) => {
+      await setting("btq.sharePct", String(share));
+      const user = await db.user.create({ data: { email: `u${Date.now()}${Math.random()}@x.io`, passwordHash: "x" } });
+      const quote = await db.quote.create({
+        data: { userId: user.id, coinId: "BTQ", sharePct: 25, days: 1, rigMh: 1000, rigCostUsd: 40, hashrateMh: 250, hours: 24, costUsd: 10, multiplier: 3, multiplierSource: "global", priceUsd: price, expiresAt: new Date(Date.now() + 15 * 60_000) },
+      });
+      return createOrderFromQuote(db, { quoteId: quote.id, userId: user.id, payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY", method: "STRIPE", btqWallet: f.w });
+    };
+    const a = await orderOnly(50, 20);
+    expect(await btqPart(a.id)).toBe("10.00");
+    expect(await rest(a.id)).toBe("40.00");
+    await setting("btq.maxOrderUsd", "15");
+    const b = await orderOnly(100, 20); // 20% would be $20; the cap allows 15%
+    expect(await btqPart(b.id)).toBe("15.00");
     await setting("btq.usdRate", "0");
-    await expect(btqOrder(f, 30)).rejects.toThrow(OrderError);
+    const c = await orderOnly(50, 20);
+    expect(await btqPart(c.id)).toBeUndefined();
+    expect(await rest(c.id)).toBe("50.00");
     await setting("btq.usdRate", "0.01");
     await setting("btq.enabled", "false");
-    await expect(btqOrder(f, 30, 50)).rejects.toThrow(/not available/);
-    expect(f.labels.size).toBe(0); // no address handed out for a refused order
+    const d = await orderOnly(50, 20);
+    expect(await btqPart(d.id)).toBeUndefined();
+    expect(f.labels.size).toBe(2); // addresses only for the orders with a BTQ part
   });
 
   it("splits a price between BTQ and card, and is paid only when both parts are", async () => {

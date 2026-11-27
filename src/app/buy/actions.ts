@@ -5,7 +5,10 @@ import type { PaymentMethod } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { btqWalletFromEnv } from "@/lib/btq/wallet";
 import { db } from "@/lib/db";
+import { nowPaymentsFromEnv } from "@/lib/nowpayments/client";
+import { ipnUrl } from "@/lib/nowpayments/service";
 import { createOrderFromQuote, OrderError } from "@/lib/order-service";
+import { mrrBalanceUsd } from "@/lib/providers";
 import { createQuote, QuoteUnavailableError } from "@/lib/pricing-service";
 import { getRouter } from "@/lib/router-instance";
 
@@ -33,13 +36,13 @@ export async function quoteAction(_: BuyState, form: FormData): Promise<BuyState
   redirect(`/buy/quote/${quoteId}`);
 }
 
-const REST_METHODS: PaymentMethod[] = ["STRIPE", "USDT"];
+// What checkout offers for the part not paid in BTQ.
+const CHECKOUT_METHODS: PaymentMethod[] = ["BTC", "ETH"];
 
 export async function placeOrderAction(_: BuyState, form: FormData): Promise<BuyState> {
   const user = await requireUser();
-  const btqSharePct = Number(form.get("btqShare") ?? 0);
   const raw = String(form.get("method") ?? "");
-  const method = REST_METHODS.includes(raw as PaymentMethod) ? (raw as PaymentMethod) : null;
+  const method = CHECKOUT_METHODS.includes(raw as PaymentMethod) ? (raw as PaymentMethod) : null;
   const ownPool =
     form.get("useOwnPool") === "on"
       ? {
@@ -58,8 +61,10 @@ export async function placeOrderAction(_: BuyState, form: FormData): Promise<Buy
       payoutAddress: String(form.get("payoutAddress") ?? ""),
       ownPool,
       method,
-      btqSharePct,
-      btqWallet: btqSharePct > 0 ? btqWalletFromEnv() : null,
+      btqWallet: btqWalletFromEnv(),
+      crypto: nowPaymentsFromEnv(),
+      ipnUrl: ipnUrl(),
+      mrrBalanceUsd,
     });
     orderId = order.id;
   } catch (e) {

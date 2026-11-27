@@ -68,3 +68,13 @@ export function buildMrrProvider(): MrrProvider {
 export function buildRouter(): ProviderRouter {
   return new ProviderRouter([buildMrrProvider()]);
 }
+
+// What the MRR account can spend, in USD: the confirmed balance in the currency rentals
+// are paid in (MRR_CURRENCY), at spot.
+export async function mrrBalanceUsd(): Promise<Decimal> {
+  const currency = (process.env.MRR_CURRENCY ?? "BTC") as MrrCurrency;
+  const balances = await sharedMrrApi().balance();
+  const confirmed = new Decimal(balances[currency]?.confirmed ?? 0);
+  if (confirmed.lte(0)) return new Decimal(0);
+  return confirmed.mul(await assetUsd(currency));
+}

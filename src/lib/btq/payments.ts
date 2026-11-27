@@ -7,9 +7,9 @@ import type { BtqWallet } from "./wallet";
 
 // BTQ payments: each order gets its own address from the node's wallet and the customer
 // sends the quoted amount there. The worker watches those addresses and confirms the BTQ
-// part once enough has arrived with btq.confirmations confirmations. An order can be paid
-// partly in BTQ (up to btq.maxSharePct) and partly another way; it counts as paid once
-// every part is confirmed.
+// part once enough has arrived with btq.confirmations confirmations. While BTQ is on, a
+// fixed share of every order (btq.sharePct) is paid in BTQ and the rest in BTC or ETH; the
+// order counts as paid once every part is confirmed.
 //
 // The BitQube network is small, so a payment can be reversed cheaply after confirming.
 // btq.maxOrderUsd bounds what one reversal could cost, and a payment that disappears
@@ -42,6 +42,16 @@ export function btqUnavailableReason(wallet: BtqWallet | null, settings: Setting
   if (btqUsd !== undefined && new Decimal(btqUsd).gt(settings["btq.maxOrderUsd"]))
     return `At most $${settings["btq.maxOrderUsd"]} of an order can be paid in BTQ.`;
   return null;
+}
+
+// The share of this price to be paid in BTQ: btq.sharePct while BTQ can be used, lowered so
+// the BTQ part stays within btq.maxOrderUsd; 0 when BTQ is off or unavailable.
+export function btqShareFor(wallet: BtqWallet | null, settings: Settings, priceUsd: Decimal.Value): number {
+  if (btqUnavailableReason(wallet, settings)) return 0;
+  const price = new Decimal(priceUsd);
+  if (price.lte(0)) return 0;
+  const byCap = new Decimal(settings["btq.maxOrderUsd"]).div(price).mul(100).floor().toNumber();
+  return Math.max(0, Math.min(settings["btq.sharePct"], byCap, 100));
 }
 
 // "bitqube:ADDR?amount=X", which the BitQube wallet understands (also as a QR code).

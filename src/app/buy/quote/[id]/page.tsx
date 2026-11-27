@@ -1,13 +1,14 @@
 import { notFound } from "next/navigation";
 import { Alert, ButtonLink, Card, Page } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { btqUnavailableReason } from "@/lib/btq/payments";
+import { btqShareFor } from "@/lib/btq/payments";
 import { btqWalletFromEnv } from "@/lib/btq/wallet";
 import { coinHashrate, minutesLabel } from "@/lib/coin-format";
 import { addressHint } from "@/lib/coins";
 import { db } from "@/lib/db";
 import { usd } from "@/lib/format";
 import { kycBlockReason } from "@/lib/kyc/service";
+import { nowPaymentsConfig } from "@/lib/nowpayments/client";
 import { getSettings } from "@/lib/settings";
 import { CheckoutForm } from "./checkout-form";
 
@@ -23,12 +24,11 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const settings = await getSettings(db);
   const minutes = Math.round((1440 * Number(quote.sharePct) * quote.days) / 100);
 
-  // The largest BTQ share this price allows: the admin's max %, and no more than
-  // btq.maxOrderUsd in BTQ. 0 when BTQ is off.
-  const btqOff = btqUnavailableReason(btqWalletFromEnv(), settings);
+  // While BTQ is on, a fixed share of the price is paid in BTQ (0 when off).
   const price = Number(quote.priceUsd);
-  const byUsd = price > 0 ? Math.floor((Number(settings["btq.maxOrderUsd"]) / price) * 100) : 0;
-  const maxShare = btqOff ? 0 : Math.max(0, Math.min(settings["btq.maxSharePct"], byUsd, 100));
+  const btqShare = btqShareFor(btqWalletFromEnv(), settings, quote.priceUsd.toString());
+  const cryptoOn = !!nowPaymentsConfig();
+  const wholeRig = Number(quote.sharePct) >= 100;
   const kycBlock = kycBlockReason(settings, user);
   const saved = (user.payoutAddresses as Record<string, string> | null)?.[coin.id] ?? (coin.id === "BTQ" ? (user.btqAddress ?? "") : "");
 
@@ -49,7 +49,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             </div>
           </dl>
           <p className="mt-4 text-xs leading-relaxed text-muted">
-            Your rig time runs as one or more slots once the shared rig is rented. We email the times.
+            {wholeRig
+              ? "A whole rig is rented for you as soon as your payment confirms, and mines to your address for the full duration. We email the start and end times."
+              : "Your rig time runs as one or more slots once the shared rig is rented. We email the times."}
           </p>
         </Card>
         <Card title="Checkout">
@@ -73,7 +75,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               coin={{ id: coin.id, name: coin.name, hint: addressHint(coin.id), ownPoolAllowed: coin.ownPoolAllowed }}
               defaultAddress={saved}
               priceUsd={price}
-              btq={{ maxShare, rateUsd: Number(settings["btq.usdRate"]), off: btqOff }}
+              btq={{ share: btqShare, rateUsd: Number(settings["btq.usdRate"]) }}
+              cryptoOn={cryptoOn}
             />
           )}
         </Card>

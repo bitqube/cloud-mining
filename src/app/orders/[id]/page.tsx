@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { dateTime, usd } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { BtqPaymentCard } from "./btq-payment";
+import { CryptoPaymentCard } from "./crypto-payment";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
 const PUBLIC_EVENTS: Record<string, string> = {
   "order.created": "Order placed",
   "payment.seen": "Payment seen on the BitQube network",
+  "payment.detected": "Payment received, confirming on the network",
   "payment.part": "Part of the payment confirmed",
   "payment.confirmed": "Payment confirmed",
   "order.booked": "Rig time booked on a shared rig",
@@ -26,7 +28,7 @@ const PUBLIC_EVENTS: Record<string, string> = {
 };
 
 const SLOT_LABEL = { BOOKED: "Booked", MINING: "Mining now", DONE: "Done", MISSED: "Missed, rebooked" } as const;
-const METHOD_LABEL: Record<string, string> = { STRIPE: "Card", USDT: "USDT", BTQ: "BTQ", MANUAL: "Manual" };
+const METHOD_LABEL: Record<string, string> = { STRIPE: "Card", USDT: "USDT", BTQ: "BTQ", BTC: "Bitcoin", ETH: "Ethereum", MANUAL: "Manual" };
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -51,7 +53,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     ((order.status === "PENDING_PAYMENT" && btq.status !== "CONFIRMED") ||
       (order.status === "CANCELLED" && Number(btq.receivedAsset ?? 0) > 0));
   const minConf = showBtq ? (await getSettings(db))["btq.confirmations"] : 0;
-  const otherPending = order.status === "PENDING_PAYMENT" ? live.filter((p) => p.method !== "BTQ" && p.status === "PENDING") : [];
+  // BTC/ETH through NOWPayments: while unpaid, and after a cancel if coins arrived late.
+  const crypto = order.payments.findLast((p) => (p.method === "BTC" || p.method === "ETH") && p.payAddress);
+  const showCrypto =
+    crypto &&
+    crypto.status !== "CONFIRMED" &&
+    (order.status === "PENDING_PAYMENT" || (order.status === "CANCELLED" && Number(crypto.receivedAsset ?? 0) > 0));
+  const otherPending =
+    order.status === "PENDING_PAYMENT" ? live.filter((p) => p.method !== "BTQ" && p.status === "PENDING" && !p.payAddress) : [];
   const mining = order.slots.find((s) => s.status === "MINING");
 
   return (
@@ -96,7 +105,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </Card>
           )}
         </div>
-        <div className={showBtq ? "order-first space-y-6 lg:order-none" : "space-y-6"}>
+        <div className={showBtq || showCrypto ? "order-first space-y-6 lg:order-none" : "space-y-6"}>
+          {showCrypto && <CryptoPaymentCard payment={crypto} />}
           {showBtq && <BtqPaymentCard payment={btq} minConf={minConf} />}
           {live.length > 1 && (
             <Card title="Payment">

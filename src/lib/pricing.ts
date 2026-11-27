@@ -89,3 +89,12 @@ export function priceQuote(
     expiresAt: new Date(now + QUOTE_TTL_MS),
   };
 }
+
+// MRR rigs are lumpy: a basket can be up to 20% bigger than asked for, at a higher cost.
+export const OVERFILL = 1.2;
+
+// The most we pay for one rig for 24 hours: what a customer was quoted for it, allowing for
+// an overfilled basket and price movement since.
+export function rigBudget(quotedRigCostUsd: Decimal.Value, slippagePct: number): Decimal {
+  return new Decimal(quotedRigCostUsd).mul(OVERFILL).mul(1 + slippagePct / 100).toDecimalPlaces(2, Decimal.ROUND_UP);
+}

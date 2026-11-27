@@ -5,12 +5,12 @@ import { Alert, Button, Field, Input, cx } from "@/components/ui";
 import { placeOrderAction } from "../../actions";
 
 type CoinInfo = { id: string; name: string; hint: string; ownPoolAllowed: boolean };
-type Btq = { maxShare: number; rateUsd: number; off: string | null };
+type Btq = { share: number; rateUsd: number };
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const METHODS = [
-  { id: "STRIPE", label: "Card", hint: "Visa, Mastercard, UPI via Stripe" },
-  { id: "USDT", label: "USDT", hint: "TRC-20" },
+  { id: "BTC", label: "Bitcoin", hint: "BTC, on the Bitcoin network" },
+  { id: "ETH", label: "Ethereum", hint: "ETH, on the Ethereum mainnet" },
 ];
 
 export function CheckoutForm({
@@ -20,6 +20,7 @@ export function CheckoutForm({
   defaultAddress,
   priceUsd,
   btq,
+  cryptoOn,
 }: {
   quoteId: string;
   expiresAt: string;
@@ -27,27 +28,25 @@ export function CheckoutForm({
   defaultAddress: string;
   priceUsd: number;
   btq: Btq;
+  cryptoOn: boolean;
 }) {
   const [state, action, pending] = useActionState(placeOrderAction, undefined);
-  const [method, setMethod] = useState("STRIPE");
+  const [method, setMethod] = useState("BTC");
   const [address, setAddress] = useState(defaultAddress);
   const [ownPool, setOwnPool] = useState(false);
-  const [share, setShare] = useState(0);
+  const share = btq.share;
   const left = useCountdown(expiresAt);
 
   // Same rounding as the server: the BTQ part rounds up to the cent, BTQ up to 0.01.
   const btqUsd = share >= 100 ? priceUsd : Math.ceil((priceUsd * share) / 100 * 100) / 100;
   const restUsd = Math.max(0, Math.round((priceUsd - btqUsd) * 100) / 100);
   const btqCoins = btq.rateUsd > 0 ? Math.ceil((btqUsd / btq.rateUsd) * 100) / 100 : 0;
-  const steps = [0, 25, 50, 75, 100].filter((s) => s <= btq.maxShare);
-  if (btq.maxShare > 0 && !steps.includes(btq.maxShare)) steps.push(btq.maxShare);
 
   return (
     <form action={action} className="space-y-6">
       {state?.error && <Alert tone="error">{state.error}</Alert>}
       <input type="hidden" name="quoteId" value={quoteId} />
       <input type="hidden" name="method" value={restUsd > 0 ? method : ""} />
-      <input type="hidden" name="btqShare" value={share} />
       <p className={cx("text-sm", left <= 60 ? "text-warn" : "text-muted")}>
         {left > 0
           ? `Price held for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
@@ -104,40 +103,22 @@ export function CheckoutForm({
         </Field>
       )}
 
-      <div>
-        <div className="mb-2 flex items-end justify-between text-sm">
-          <span className="font-medium">Pay in BTQ</span>
-          <span className="num text-muted">{btq.maxShare > 0 ? `up to ${btq.maxShare}%` : ""}</span>
+      {share > 0 && (
+        <div className="rounded-lg border border-line bg-panel-2 px-3 py-3 text-sm">
+          <div className="flex items-end justify-between">
+            <span className="font-medium">Paid in BTQ ({share}%)</span>
+            <span className="num">{usd(btqUsd)}</span>
+          </div>
+          <p className="num mt-1 text-xs text-muted">
+            {btqCoins.toLocaleString("en-US", { maximumFractionDigits: 2 })} BTQ, sent to an address shown after you place the order.
+          </p>
         </div>
-        {btq.maxShare > 0 ? (
-          <>
-            <div className="glass flex gap-1 rounded-2xl p-1">
-              {steps.map((s) => (
-                <button
-                  type="button"
-                  key={s}
-                  onClick={() => setShare(s)}
-                  className={cx("num flex-1 rounded-xl px-2 py-2 text-xs transition", share === s ? "bg-accent text-accent-ink" : "text-muted hover:text-text")}
-                >
-                  {s}%
-                </button>
-              ))}
-            </div>
-            {share > 0 && (
-              <p className="num mt-2 text-xs text-muted">
-                {usd(btqUsd)} = {btqCoins.toLocaleString("en-US", { maximumFractionDigits: 2 })} BTQ, sent to an address shown after you place the order.
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="text-xs text-muted">{btq.off ?? "This order is too large to pay any part in BTQ."}</p>
-        )}
-      </div>
+      )}
 
       {restUsd > 0 && (
         <div>
           <div className="mb-2 flex items-end justify-between text-sm">
-            <span className="font-medium">{share > 0 ? "Pay the rest with" : "Pay with"}</span>
+            <span className="font-medium">{share > 0 ? `Pay the rest (${100 - share}%) with` : "Pay with"}</span>
             <span className="num">{usd(restUsd)}</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -159,7 +140,9 @@ export function CheckoutForm({
         </div>
       )}
 
-      <Button className="w-full" disabled={pending || left <= 0}>
+      {restUsd > 0 && !cryptoOn && <Alert tone="warn">BTC and ETH payments are not available right now. Please try again later.</Alert>}
+
+      <Button className="w-full" disabled={pending || left <= 0 || (restUsd > 0 && !cryptoOn)}>
         {pending ? "Placing order…" : `Place order · ${usd(priceUsd)}`}
       </Button>
     </form>

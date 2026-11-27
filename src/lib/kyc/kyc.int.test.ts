@@ -37,7 +37,6 @@ async function order(userId: string) {
     userId,
     payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY",
     method: "STRIPE",
-    btqSharePct: 0,
     btqWallet: null,
   });
 }

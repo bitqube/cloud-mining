@@ -3,10 +3,11 @@ import type { Coin, Order, Prisma, PrismaClient, RentalStatus, RigDay, Slot } fr
 import { minutesLabel } from "../lib/coin-format";
 import { coinProblems, houseTarget, mrrProfileFor, orderTarget } from "../lib/coins";
 import { queueAdminAlert, queueOrderEmail } from "../lib/email/outbox";
-import { logEvent } from "../lib/order-service";
+import { committedRigSpendUsd, logEvent } from "../lib/order-service";
 import { coinPorts } from "../lib/providers";
 import type { ProviderRouter } from "../lib/providers/router";
 import type { AllocationState, HashrateProvider, StratumTarget } from "../lib/providers/types";
+import { rigBudget } from "../lib/pricing";
 import { getSettings, type Settings } from "../lib/settings";
 import { allocate, layout, slotAt, SLOT_LEAD_MS, type DayState } from "../lib/slots";
 
@@ -36,8 +37,6 @@ const RENT_LEASE_MS = 10 * 60_000;
 const RETRY_MS = 10 * 60_000;
 // Admins hear about a rig day that keeps failing to rent after this many attempts.
 const ALERT_AFTER_ATTEMPTS = 3;
-// MRR rigs are lumpy: a basket can be up to 20% bigger than asked for, at a higher cost.
-const OVERFILL = 1.2;
 // Unpaid orders are cancelled this long after their quote expired.
 const UNPAID_GRACE_MS = 2 * 3_600_000;
 // A slot this late to start raises an admin alert.
@@ -58,16 +57,21 @@ const dec = (v: { toString(): string } | null | undefined) => new Decimal(v?.toS
 
 // ── Booking ──────────────────────────────────────────────────────────────────────────
 
-// The most we pay for a rig day: what a customer was quoted for the whole rig, allowing
-// for an overfilled basket and price movement since.
-function rigBudget(quotedRigCostUsd: Decimal.Value, settings: Settings): Decimal {
-  return new Decimal(quotedRigCostUsd).mul(OVERFILL).mul(1 + settings["pricing.slippagePct"] / 100).toDecimalPlaces(2, Decimal.ROUND_UP);
-}
 
 // Books `minutes` of rig time for an order: fills rig days of its coin and rig size that
 // have room (rented ones only after their last slot), then opens new ones. Returns the new
 // slots; those on rented days already have times.
 async function bookMinutes(tx: Tx, order: Order, minutes: number, settings: Settings, now: Date): Promise<Slot[]> {
+  const budget = rigBudget(order.quotedRigCostUsd.toString(), settings["pricing.slippagePct"]);
+  // A whole rig (a 1 GH/s contract): its own rig, rented for all its days in one go, so
+  // the customer gets the full hashrate for the days bought rather than several rigs at once.
+  if (Number(order.sharePct) >= 100 && minutes >= 1440) {
+    const days = Math.ceil(minutes / 1440);
+    const day = await tx.rigDay.create({
+      data: { coinId: order.coinId, rigMh: order.rigMh, minutes, bookedMinutes: minutes, maxCostUsd: budget.mul(days).toString() },
+    });
+    return [await tx.slot.create({ data: { orderId: order.id, rigDayId: day.id, seq: 1, minutes } })];
+  }
   // One booking per coin at a time, so two workers can't oversell a rig day.
   await tx.$queryRaw`SELECT id FROM "Coin" WHERE id = ${order.coinId} FOR UPDATE`;
   const days = await tx.rigDay.findMany({
@@ -84,7 +88,6 @@ async function bookMinutes(tx: Tx, order: Order, minutes: number, settings: Sett
     lastSlotEnd: d.slots[0]?.endsAt ?? null,
   }));
   const pieces = allocate(minutes, state, now, { minChunk: settings["slots.minSlotMinutes"], dayMinutes: 1440 });
-  const budget = rigBudget(order.quotedRigCostUsd.toString(), settings);
 
   const slots: Slot[] = [];
   for (const piece of pieces) {
@@ -569,4 +572,30 @@ export async function cancelUnpaidOrders(d: WorkerDeps, now = new Date()): Promi
     });
   }
   return stale.length;
+}
+
+// ── MRR balance ──────────────────────────────────────────────────────────────────────
+
+const LOW_BALANCE_SUBJECT = "MRR balance doesn't cover the rigs waiting to be rented";
+
+// Tells admins (at most every 6 hours) when the MRR balance is below what rigs already owed
+// to customers will cost, so it can be topped up before a rental fails.
+export async function checkMrrBalance(d: WorkerDeps, balanceUsd: () => Promise<Decimal>, now = new Date()): Promise<number> {
+  const settings = await getSettings(d.db);
+  if (!settings["mrr.balanceCheck"]) return 0;
+  const need = await committedRigSpendUsd(d.db, settings["pricing.slippagePct"]);
+  if (need.lte(0)) return 0;
+  const have = await balanceUsd();
+  if (have.gte(need)) return 0;
+  const recent = await d.db.email.findFirst({
+    where: { kind: "admin.alert", subject: { endsWith: LOW_BALANCE_SUBJECT }, createdAt: { gte: new Date(now.getTime() - 6 * 3_600_000) } },
+  });
+  if (recent) return 0;
+  await queueAdminAlert(
+    d.db,
+    LOW_BALANCE_SUBJECT,
+    `The MiningRigRentals balance is worth $${have.toFixed(2)}, but rigs customers have ordered may cost up to $${need.toFixed(2)}. Top up the MRR balance in BTC, or those rentals will fail and be retried.`,
+  );
+  d.log(`MRR balance $${have.toFixed(2)} below $${need.toFixed(2)} owed; admins alerted`);
+  return 1;
 }

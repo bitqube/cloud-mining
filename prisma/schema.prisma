@@ -43,6 +43,8 @@ enum PaymentMethod {
   STRIPE
   USDT
   BTQ
+  BTC // through NOWPayments
+  ETH // through NOWPayments
   MANUAL // confirmed by an admin (bank transfer, test orders, before gateways are live)
 }
 
@@ -311,7 +313,8 @@ model Payment {
   // Amount in the paid asset (USDT, BTQ) at the quoted rate; null for Stripe.
   amountAsset   Decimal?      @db.Decimal(24, 8)
   rateUsd       Decimal?      @db.Decimal(24, 8)
-  providerRef   String?       @unique // Stripe session id, NOWPayments id, or BTQ deposit address
+  providerRef   String?       @unique // Stripe session id, NOWPayments payment id, or BTQ deposit address
+  payAddress    String? // BTC/ETH: the NOWPayments deposit address the customer pays
   txid          String? // BTQ: every txid paid to the deposit address, comma-separated
   // BTQ only, updated by the worker from the node: total received at the deposit address
   // (unconfirmed included), confirmations of the newest of those transactions, and when
