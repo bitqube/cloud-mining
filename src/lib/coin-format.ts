@@ -25,3 +25,19 @@ export function minutesLabel(minutes: number): string {
 export function planMinutes(sharePct: number | { toString(): string }, days: number): number {
   return Math.round((1440 * Number(sharePct.toString()) * days) / 100);
 }
+
+const PREFIX = ["", "k", "M", "G", "T", "P", "E"];
+
+// Like coinHashrate, but steps up the SI prefix for round display: 3000 MH/s → "3 GH/s".
+// Units that aren't plain H/s multiples (kSol/s…) are left as coinHashrate shows them.
+export function shortHashrate(mh: number | { toString(): string }, c: CoinUnit): string {
+  const m = /^([kMGTPE]?)H\/s$/.exec(c.unit);
+  if (!m) return coinHashrate(mh, c);
+  let n = Number(mh.toString()) / c.unitMh;
+  let i = PREFIX.indexOf(m[1]);
+  while (Math.abs(n) >= 1000 && i < PREFIX.length - 1) {
+    n /= 1000;
+    i++;
+  }
+  return Number.isFinite(n) ? `${trim(n)} ${PREFIX[i]}H/s` : "—";
+}

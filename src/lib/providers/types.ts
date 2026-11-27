@@ -76,6 +76,9 @@ export interface HashrateProvider {
   provision(req: ProvisionRequest, quote: Quote & { ok: true }): Promise<ProvisionResult>;
   status(externalIds: string[]): Promise<AllocationStatus[]>;
   setPool(externalIds: string[], pool: StratumTarget): Promise<void>;
+  // What is free to rent right now, for the buy page (optional).
+  market?(req: Pick<QuoteRequest, "algo" | "ports">): Promise<import("../market").MarketRig[]>;
+  basketLimits?(): import("../market").BasketOptions;
   // Release provider-side resources after the order has ended.
   cleanup?(allocations: Allocation[]): Promise<void>;
 }

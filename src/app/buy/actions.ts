@@ -18,6 +18,7 @@ export async function quoteAction(_: BuyState, form: FormData): Promise<BuyState
   const user = await requireUser();
   const days = Number(form.get("days"));
   if (!Number.isInteger(days) || days < 1) return { error: "Choose how many days." };
+  const size = form.get("size") ? Number(form.get("size")) : 1;
 
   let quoteId: string;
   try {
@@ -26,6 +27,7 @@ export async function quoteAction(_: BuyState, form: FormData): Promise<BuyState
       coinId: String(form.get("coin") ?? ""),
       planId: String(form.get("planId") ?? ""),
       days,
+      size,
     });
     quoteId = quote.id;
   } catch (e) {

@@ -1,3 +1,4 @@
+import { rememberAddress, rememberPool, SavedError } from "./saved";
 import { randomBytes } from "node:crypto";
 import Decimal from "decimal.js";
 import type { OrderStatus, PaymentMethod, Prisma, PrismaClient } from "@prisma/client";
@@ -98,6 +99,14 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
       throw new OrderError(`That is not a valid ${coin.name} address (${addressHint(coin.id)}).`);
     }
     if (!coin.poolHost || !coin.poolPort) throw new OrderError(`${coin.name} mining is not available right now.`);
+  }
+
+  // Keep the address or pool for next time, even if the order can't be placed below.
+  try {
+    if (pool) await rememberPool(db, opts.userId, coin.id, pool);
+    else await rememberAddress(db, opts.userId, coin.id, address);
+  } catch (e) {
+    if (!(e instanceof SavedError)) console.error("saving checkout details failed", e); // never blocks the order
   }
 
   // Never take money for rig time the MRR balance can't pay for.
@@ -206,11 +215,6 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
         payments: { create: payments },
       },
     });
-    if (address) {
-      const user = await tx.user.findUniqueOrThrow({ where: { id: opts.userId }, select: { payoutAddresses: true } });
-      const saved = { ...((user.payoutAddresses as Record<string, string>) ?? {}), [coin.id]: address };
-      await tx.user.update({ where: { id: opts.userId }, data: { payoutAddresses: saved } });
-    }
     const how = payments.map((p) => `$${p.amountUsd} by ${p.method}`).join(" + ");
     await logEvent(tx, order.id, "order.created", `Order placed, paying ${how}`);
     await queueOrderEmail(tx, order.id, "order.placed", {

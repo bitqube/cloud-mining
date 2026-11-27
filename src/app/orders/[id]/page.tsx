@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Alert, Card, Page, StatusBadge, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { coinHashrate, minutesLabel } from "@/lib/coin-format";
+import { coinHashrate, minutesLabel, shortHashrate } from "@/lib/coin-format";
 import { db } from "@/lib/db";
 import { dateTime, usd } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
@@ -79,9 +79,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <Card title="Details">
             <dl className="space-y-3 text-sm">
               <Row label="Coin" value={`${order.coin.name} (${order.coinId})`} />
-              <Row label="Hashrate" value={coinHashrate(order.hashrateMh, unit)} />
+              <Row label="Hashrate" value={(whole ? shortHashrate : coinHashrate)(order.hashrateMh, unit)} />
               <Row label="Duration" value={`${order.days} day${order.days === 1 ? "" : "s"}`} />
-              <Row label="Rig time" value={`${minutesLabel(order.slotMinutes)} at ${coinHashrate(order.rigMh, unit)}`} />
+              <Row label="Rig time" value={whole ? "Around the clock" : `${minutesLabel(order.slotMinutes)} at ${coinHashrate(order.rigMh, unit)}`} />
               <Row label="Price" value={usd(order.priceUsd)} />
               {order.poolHost ? (
                 <Row label="Your pool" value={<span className="font-mono text-xs break-all">{`${order.poolHost}:${order.poolPort} · ${order.poolUser}`}</span>} />

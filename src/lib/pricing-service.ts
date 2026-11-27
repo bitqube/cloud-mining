@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { Coin, PrismaClient } from "@prisma/client";
+import { coinHashrate } from "./coin-format";
 import { parseMultiplier, priceQuote } from "./pricing";
 import { coinPorts } from "./providers";
 import type { ProviderRouter } from "./providers/router";
@@ -62,10 +63,42 @@ export async function rigDayCost(router: ProviderRouter, coin: Coin, now = Date.
   return costUsd;
 }
 
+// Rigs free on the market for this coin right now, for the buy page. Cached briefly.
+const MARKET_TTL_MS = 2 * 60_000;
+const marketCache = new Map<string, { at: number; market: Awaited<ReturnType<ProviderRouter["market"]>> }>();
+
+export async function marketFor(router: ProviderRouter, coin: Coin, now = Date.now()) {
+  const hit = marketCache.get(coin.id);
+  if (hit && now - hit.at < MARKET_TTL_MS) return hit.market;
+  const market = await router.market({ algo: coin.algo, ports: coinPorts(coin) });
+  marketCache.set(coin.id, { at: now, market });
+  return market;
+}
+
+// What `mh` of this coin costs per day at the market right now, rented in one go for
+// `days` (rigs only accept rentals up to their own maximum length). Scaled to exactly
+// `mh`; the rented basket can be a little bigger.
+async function wholeRigDayCost(router: ProviderRouter, coin: Coin, mh: Decimal, days: number): Promise<Decimal> {
+  const hours = days * 24;
+  const quotes = await router.quoteAll({ algo: coin.algo, hashrateMh: mh, hours, ports: coinPorts(coin) });
+  const [best] = router.rank(quotes);
+  if (!best) {
+    const free = quotes.reduce((m, q) => (!q.ok && q.availableMh && q.availableMh.gt(m) ? q.availableMh : m), new Decimal(0));
+    const unit = { unit: coin.unit, unitMh: Number(coin.unitMh) };
+    throw new QuoteUnavailableError(
+      free.gt(0)
+        ? `only ${coinHashrate(free, unit)} of ${coin.name} rigs can be rented for ${days} day${days === 1 ? "" : "s"} right now. Choose less hashrate or fewer days.`
+        : `no ${coin.name} rigs can be rented for ${days} day${days === 1 ? "" : "s"} right now. Try fewer days, or again later.`,
+    );
+  }
+  return best.costUsd.mul(mh).div(best.hashrateMh).div(days);
+}
+
 export async function createQuote(
   db: PrismaClient,
   router: ProviderRouter,
-  req: { userId: string; coinId: string; planId: string; days: number },
+  // size: whole-rig packages only, how many times the coin's rig size (1 GH/s, 2 GH/s…).
+  req: { userId: string; coinId: string; planId: string; days: number; size?: number },
 ) {
   const [user, global, coin, plan, settings] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: req.userId }, select: { priceMultiplier: true } }),
@@ -80,9 +113,18 @@ export async function createQuote(
     throw new QuoteUnavailableError(`choose between 1 and ${settings["orders.maxDays"]} days`);
   }
 
-  const rigCost = await rigDayCost(router, coin);
+  const whole = new Decimal(plan.sharePct.toString()).gte(100);
+  const size = req.size ?? 1;
+  if (!Number.isInteger(size) || size < 1 || (!whole && size !== 1)) throw new QuoteUnavailableError("choose a valid hashrate");
+  if (size > settings["orders.maxSize"]) {
+    throw new QuoteUnavailableError(`the largest contract is ${settings["orders.maxSize"]}× the minimum`);
+  }
+
+  // A whole-rig contract is its own rigs, rented for all its days at once, so it is priced
+  // from a real basket of that size and length. A shared package is priced from one rig day.
+  const rigMh = new Decimal(coin.rigMh.toString()).mul(size);
+  const rigCost = whole ? await wholeRigDayCost(router, coin, rigMh, req.days) : await rigDayCost(router, coin);
   const share = new Decimal(plan.sharePct.toString()).div(100);
-  const rigMh = new Decimal(coin.rigMh.toString());
   const priced = priceQuote(rigCost.mul(share).mul(req.days), { global, user: user.priceMultiplier });
   return db.quote.create({
     data: {

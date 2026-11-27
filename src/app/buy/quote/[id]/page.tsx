@@ -3,12 +3,13 @@ import { Alert, ButtonLink, Card, Page } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { btqShareFor } from "@/lib/btq/payments";
 import { btqWalletFromEnv } from "@/lib/btq/wallet";
-import { coinHashrate, minutesLabel } from "@/lib/coin-format";
+import { coinHashrate, minutesLabel, shortHashrate } from "@/lib/coin-format";
 import { addressHint } from "@/lib/coins";
 import { db } from "@/lib/db";
 import { usd } from "@/lib/format";
 import { kycBlockReason } from "@/lib/kyc/service";
 import { nowPaymentsConfig } from "@/lib/nowpayments/client";
+import { savedFor } from "@/lib/saved";
 import { getSettings } from "@/lib/settings";
 import { CheckoutForm } from "./checkout-form";
 
@@ -30,7 +31,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const cryptoOn = !!nowPaymentsConfig();
   const wholeRig = Number(quote.sharePct) >= 100;
   const kycBlock = kycBlockReason(settings, user);
-  const saved = (user.payoutAddresses as Record<string, string> | null)?.[coin.id] ?? (coin.id === "BTQ" ? (user.btqAddress ?? "") : "");
+  const saved = await savedFor(db, user.id, coin.id);
 
   return (
     <Page title="Your price">
@@ -38,11 +39,14 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         <Card title="Order">
           <dl className="space-y-3 text-sm">
             <Row label="Coin" value={`${coin.name} (${coin.id})`} />
-            <Row label="Hashrate" value={coinHashrate(quote.hashrateMh, { unit: coin.unit, unitMh: Number(coin.unitMh) })} />
+            <Row
+              label="Hashrate"
+              value={(wholeRig ? shortHashrate : coinHashrate)(quote.hashrateMh, { unit: coin.unit, unitMh: Number(coin.unitMh) })}
+            />
             <Row label="Duration" value={`${quote.days} day${quote.days === 1 ? "" : "s"}`} />
             <Row
               label="Your rig time"
-              value={`${minutesLabel(minutes)} at ${coinHashrate(quote.rigMh, { unit: coin.unit, unitMh: Number(coin.unitMh) })}`}
+              value={wholeRig ? "Around the clock" : `${minutesLabel(minutes)} at ${coinHashrate(quote.rigMh, { unit: coin.unit, unitMh: Number(coin.unitMh) })}`}
             />
             <div className="border-t border-line pt-3">
               <Row label="Total" value={<span className="text-2xl font-bold text-accent">{usd(quote.priceUsd)}</span>} />
@@ -50,7 +54,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           </dl>
           <p className="mt-4 text-xs leading-relaxed text-muted">
             {wholeRig
-              ? "A whole rig is rented for you as soon as your payment confirms, and mines to your address for the full duration. We email the start and end times."
+              ? "Rigs adding up to this hashrate are rented for you alone as soon as your payment confirms, and mine to your address around the clock for the full duration. We email the start and end times."
               : "Your rig time runs as one or more slots once the shared rig is rented. We email the times."}
           </p>
         </Card>
@@ -73,7 +77,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               quoteId={quote.id}
               expiresAt={quote.expiresAt.toISOString()}
               coin={{ id: coin.id, name: coin.name, hint: addressHint(coin.id), ownPoolAllowed: coin.ownPoolAllowed }}
-              defaultAddress={saved}
+              savedAddresses={saved.addresses.map((a) => ({ id: a.id, address: a.address, label: a.label }))}
+              savedPools={saved.pools.map((p) => ({ id: p.id, label: p.label, host: p.host, port: p.port, user: p.poolUser, pass: p.poolPass }))}
               priceUsd={price}
               btq={{ share: btqShare, rateUsd: Number(settings["btq.usdRate"]) }}
               cryptoOn={cryptoOn}

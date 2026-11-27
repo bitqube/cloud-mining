@@ -13,6 +13,7 @@ export interface Settings {
   "mrr.maxActiveCostUsd": number; // cap on what all rigs rented at once may cost (0 = no cap)
   "mrr.balanceCheck": boolean; // refuse orders the MRR balance can't pay for, on top of what's already owed to rigs
   "orders.maxDays": number;
+  "orders.maxSize": number; // largest whole-rig contract, in multiples of the coin's minimum (10 = 10 GH/s for BTQ)
   "slots.minBookedPct": number; // a shared rig is rented once this share of its day is sold…
   "slots.maxWaitHours": number; // …or once its first booking has waited this long
   "slots.minSlotMinutes": number; // shortest piece an order is split into (each costs a pool switch)
@@ -38,6 +39,7 @@ export const DEFAULTS: Settings = {
   "mrr.maxActiveCostUsd": 500,
   "mrr.balanceCheck": true,
   "orders.maxDays": 30,
+  "orders.maxSize": 10,
   "slots.minBookedPct": 50,
   "slots.maxWaitHours": 12,
   "slots.minSlotMinutes": 30,
@@ -74,6 +76,7 @@ const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "mrr.maxActiveCostUsd": num(0, 1_000_000),
   "mrr.balanceCheck": bool,
   "orders.maxDays": num(1, 365),
+  "orders.maxSize": num(1, 1000),
   "slots.minBookedPct": num(0, 100),
   "slots.maxWaitHours": num(0, 168),
   "slots.minSlotMinutes": num(5, 720),

@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import type { Coin, Order, User } from "@prisma/client";
-import { coinHashrate, minutesLabel } from "../coin-format";
+import { coinHashrate, minutesLabel, shortHashrate } from "../coin-format";
 import { dateTime, usd } from "../format";
 import { imgSrc } from "./images";
 import type { OutgoingEmail } from "./mailer";
@@ -290,9 +290,9 @@ export function welcomeEmail(user: Pick<User, "name">): Content {
       "Your account is ready. BitQube Cloud Mining rents real mining rigs for BitQube and other top coins and points them at a pool with your address, so what you mine lands straight in your own wallet. No hardware, no setup.",
       {
         list: [
-          ["Pick a coin and a plan", "Choose how much hashrate and for how many days. You see the exact price before you pay."],
-          ["Pay", "Your quote is locked for 15 minutes while you check out."],
-          ["Mine to your wallet", "A full-power rig mines with your address; the pool pays you directly."],
+          ["Choose your hashrate", "Pick a coin, 1 GH/s or more, and how many days. You see the exact price before you pay, and it's held for 15 minutes."],
+          ["Pay in Bitcoin or Ethereum", "Rigs adding up to your hashrate are rented for you alone as soon as your payment confirms."],
+          ["Mine to your wallet", "They mine around the clock with your address, and the pool pays you directly."],
         ],
       },
       { button: { label: "Buy hashrate", url: `${appUrl()}/buy` } },
@@ -356,9 +356,11 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
   const view = { label: "View order", url };
   const unit = { unit: order.coin.unit, unitMh: Number(order.coin.unitMh) };
   const coin = order.coin.name;
-  const rate = coinHashrate(order.hashrateMh, unit);
+  // A whole rig (100% package) is the customer's own; anything less shares one in slots.
+  const whole = Number(order.sharePct?.toString() ?? 0) >= 100;
+  const rate = (whole ? shortHashrate : coinHashrate)(order.hashrateMh, unit);
   const days = `${order.days} day${order.days === 1 ? "" : "s"}`;
-  const rigTime = `${minutesLabel(order.slotMinutes)} at ${coinHashrate(order.rigMh, unit)}`;
+  const rigTime = whole ? "Around the clock" : `${minutesLabel(order.slotMinutes)} at ${coinHashrate(order.rigMh, unit)}`;
   const stats: Array<[string, string]> = [
     ["Hashrate", rate],
     ["Duration", days],
@@ -371,8 +373,6 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
     order.poolHost ? ["Your pool", `${order.poolHost}:${order.poolPort} as ${order.poolUser}`] : ["Payout address", order.payoutAddress],
   ];
   const isBtq = order.coin.id === "BTQ";
-  // A whole rig (100% package) is the customer's own; anything less shares one in slots.
-  const whole = Number(order.sharePct?.toString() ?? 0) >= 100;
   const booked = whole ? "Your rig is rented" : "Your slot is booked";
   const watch = isBtq
     ? { label: "Watch it on pool.bitqube.org", url: POOL_URL }
@@ -470,7 +470,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         ...base,
         subject: `Payment confirmed for order ${ref}`,
         preheader: whole
-          ? `Payment received. A ${coinHashrate(order.rigMh, unit)} ${coin} rig is being rented for you for ${days}.`
+          ? `Payment received. ${rate} of ${coin} rigs is being rented for you for ${days}.`
           : `Payment received. Your ${minutesLabel(order.slotMinutes)} of rig time is booked on a shared ${coin} rig.`,
         eyebrow: "Payment confirmed",
         tone: "accent",
@@ -478,7 +478,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         blocks: [
           { steps: 1 },
           whole
-            ? `Your payment is confirmed. A full-power ${coin} rig (${coinHashrate(order.rigMh, unit)}) is being rented for you alone, for ${days}. It mines with your ${order.poolHost ? "pool login" : "address as the worker"} the whole time.`
+            ? `Your payment is confirmed. Full-power ${coin} rigs adding up to ${rate} are being rented for you alone, for ${days}. They mine with your ${order.poolHost ? "pool login" : "address as the worker"} around the clock.`
             : `Your payment is confirmed and your rig time is booked. You share a full-power ${coin} rig with other customers: it is rented for 24 hours and mines for each customer in turn. ${rate} for ${days} is the same total work as ${rigTime}, and that is your slot.`,
           whole ? "We'll email you as soon as it starts, usually within minutes." : "We'll email your slot times as soon as the rig is rented.",
           { stats },
@@ -508,7 +508,9 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
       return render({
         ...base,
         subject: `Order ${ref} is mining`,
-        preheader: `${whole ? "Your rig" : "Your slot"} is live: a full ${coinHashrate(order.rigMh, unit)} rig is mining ${coin} for you.`,
+        preheader: whole
+          ? `Your rig is live: ${rate} is mining ${coin} for you.`
+          : `Your slot is live: a full ${coinHashrate(order.rigMh, unit)} rig is mining ${coin} for you.`,
         eyebrow: "Live",
         tone: "ok",
         heading: whole ? "Your rig is live" : "Your slot is live",
@@ -563,7 +565,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         heading: "Your order finished, with a shortfall",
         blocks: [
           { steps: 4, tone: "warn" },
-          `Your contract has finished, but the rented rig delivered ${extra.deliveredPct ?? "less than 90"}% of the hashrate-hours you paid for. Our team will contact you about a partial refund for the difference.`,
+          `Your contract has finished, but the rented ${whole ? "rigs" : "rig"} delivered ${extra.deliveredPct ?? "less than 90"}% of the hashrate-hours you paid for. Our team will contact you about a partial refund for the difference.`,
           { stats },
           { rows: [...rows, ["Delivered", `${extra.deliveredPct ?? "< 90"}%`]] },
           { button: view },
@@ -641,31 +643,43 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
   const order = {
     id: "cmsample0000000000b7e4a91c",
     coin: { id: "BTQ", name: "BitQube", unit: "MH/s", unitMh: "1" },
-    hashrateMh: "100",
-    rigMh: "1000",
-    slotMinutes: 144,
+    sharePct: "100",
+    hashrateMh: "2000",
+    rigMh: "2000",
+    slotMinutes: 1440,
     days: 1,
     hours: 24,
-    priceUsd: "2.75",
+    priceUsd: "28.70",
     payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY",
     poolHost: null,
     endsAt: new Date(now + 24 * 3600_000),
   } as unknown as OrderForEmail;
-  const slots = [{ startsAt: new Date(now + 3600_000), endsAt: new Date(now + 3600_000 + 144 * 60_000) }];
+  const slots = [{ startsAt: new Date(now + 600_000), endsAt: new Date(now + 600_000 + 1440 * 60_000) }];
   return [
     { key: "welcome", content: welcomeEmail({ name: "Asha" }) },
     { key: "password.reset", content: passwordResetEmail(`${appUrl()}/reset?token=sample`, 60) },
-    { key: "order.placed", content: orderEmail("order.placed", order) },
+    {
+      key: "order.placed",
+      content: orderEmail("order.placed", order, {
+        crypto: { currency: "BTC", amount: "0.00031542", address: "bc1qsample0placeholder0address0xyz9k2m4", until: new Date(now + 20 * 60_000), usd: "28.70" },
+      }),
+    },
+    {
+      key: "order.placed.eth",
+      content: orderEmail("order.placed", order, {
+        crypto: { currency: "ETH", amount: "0.00857", address: "0x5a3c0000000000000000000000000000samp1e01", until: new Date(now + 20 * 60_000), usd: "28.70" },
+      }),
+    },
     {
       key: "order.placed.btq",
       content: orderEmail("order.placed", order, {
-        btq: { amount: "550.00", address: "BLq8TfJ6Wq2iWz9PDVxS3Q2v5gYk4hJ8rN", until: new Date(now + 3600_000), usd: "2.75" },
+        btq: { amount: "5740.00", address: "BLq8TfJ6Wq2iWz9PDVxS3Q2v5gYk4hJ8rN", until: new Date(now + 3600_000), usd: "28.70" },
       }),
     },
     {
       key: "order.placed.btq-part",
       content: orderEmail("order.placed", order, {
-        btq: { amount: "165.00", address: "BLq8TfJ6Wq2iWz9PDVxS3Q2v5gYk4hJ8rN", until: new Date(now + 3600_000), usd: "0.83" },
+        btq: { amount: "1148.00", address: "BLq8TfJ6Wq2iWz9PDVxS3Q2v5gYk4hJ8rN", until: new Date(now + 3600_000), usd: "5.74" },
       }),
     },
     { key: "order.paid", content: orderEmail("order.paid", order) },
@@ -686,7 +700,7 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
       key: "admin.alert",
       content: adminAlertEmail(
         "BitQube rig day can't be rented",
-        "A shared BitQube rig with 7h 12m booked has failed to rent 3 times. Last reason: only 640 of 1000 MH/s available. The worker keeps retrying every 10 minutes; see Admin → Rigs.",
+        "A BitQube rig with 24h booked has failed to rent 3 times. Last reason: only 1,640 of 2,000 MH/s available. The worker keeps retrying every 10 minutes; see Admin → Rigs.",
         order.id,
       ),
     },

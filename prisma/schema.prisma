@@ -97,7 +97,7 @@ model User {
   role            Role            @default(CUSTOMER)
   suspended       Boolean         @default(false)
   btqAddress      String? // legacy default BTQ payout address
-  // Last payout address used per coin, e.g. {"RVN": "R…"}; prefilled at checkout.
+  // Legacy: last payout address per coin. Copied into SavedAddress; no longer written.
   payoutAddresses Json            @default("{}")
   // Per-customer markup override (e.g. 2.5 for a long-term buyer); null = global setting.
   priceMultiplier Decimal?        @db.Decimal(8, 4)
@@ -110,6 +110,42 @@ model User {
   pricingChanges  PricingChange[] @relation("PricingChangeTarget")
   sessions        Session[]
   passwordResets  PasswordReset[]
+  savedAddresses  SavedAddress[]
+  savedPools      SavedPool[]
+}
+
+// Payout addresses a customer has used or added, offered again at checkout.
+model SavedAddress {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId     String
+  address    String
+  label      String?
+  lastUsedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, coinId, address])
+  @@index([userId, coinId])
+}
+
+// The customer's own pools (mining somewhere other than our pool), kept apart from
+// payout addresses and offered again at checkout for coins that allow it.
+model SavedPool {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coinId     String
+  label      String?
+  host       String
+  port       Int
+  poolUser   String
+  poolPass   String   @default("x")
+  lastUsedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, coinId, host, port, poolUser])
+  @@index([userId, coinId])
 }
 
 // Login sessions. The cookie holds a random token; only its SHA-256 is stored.

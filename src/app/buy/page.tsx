@@ -5,7 +5,8 @@ import { planMinutes } from "@/lib/coin-format";
 import { db } from "@/lib/db";
 import { networkStats } from "@/lib/network";
 import { customerPrice, resolveMultiplier } from "@/lib/pricing";
-import { getGlobalMultiplier, rigDayCost } from "@/lib/pricing-service";
+import type { BasketOptions, MarketRig } from "@/lib/market";
+import { getGlobalMultiplier, marketFor, rigDayCost } from "@/lib/pricing-service";
 import { getRouter } from "@/lib/router-instance";
 import { getSettings } from "@/lib/settings";
 import { BuyForm } from "./buy-form";
@@ -32,12 +33,24 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
 
   // A live estimate per plan, from the market price of one rig day. The real price is
   // quoted (and locked) on the next step.
+  // Whole-rig packages also get the rigs free on the market, so the customer can pick a
+  // size (1 GH/s, 2 GH/s…) that can actually be filled.
+  const whole = plans.some((p) => Number(p.sharePct) >= 100);
+  const shared = plans.some((p) => Number(p.sharePct) < 100);
   let rigCost: Decimal | null = null;
-  try {
-    rigCost = await rigDayCost(getRouter(), coin);
-  } catch {
-    // Market unreachable or no rigs: the form still works, just without estimates.
-  }
+  let market: { rigs: MarketRig[]; limits: BasketOptions } | null = null;
+  await Promise.all([
+    shared &&
+      rigDayCost(getRouter(), coin).then(
+        (c) => (rigCost = c),
+        () => {}, // Market unreachable or no rigs: the form still works, just without estimates.
+      ),
+    whole &&
+      marketFor(getRouter(), coin).then(
+        (m) => (market = m),
+        (e) => console.error("market lookup failed", e),
+      ),
+  ]);
   const { multiplier } = resolveMultiplier({ global, user: user.priceMultiplier });
   const net = coin.id === "BTQ" ? await networkStats() : null;
 
@@ -51,9 +64,12 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           name: p.name,
           sharePct: Number(p.sharePct),
           minutesPerDay: planMinutes(p.sharePct, 1),
-          perDayUsd: rigCost ? customerPrice(rigCost.mul(p.sharePct.toString()).div(100), multiplier).toNumber() : null,
+          perDayUsd: rigCost ? customerPrice((rigCost as Decimal).mul(p.sharePct.toString()).div(100), multiplier).toNumber() : null,
         }))}
         maxDays={settings["orders.maxDays"]}
+        maxSize={settings["orders.maxSize"]}
+        market={market}
+        multiplier={multiplier.toNumber()}
         networkMh={net?.hashrateMh ?? null}
       />
     </Page>

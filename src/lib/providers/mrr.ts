@@ -1,7 +1,8 @@
 import Decimal from "decimal.js";
 import type { MrrCurrency } from "../mrr/client";
 import type { MrrApi, Rental, Rig } from "../mrr/api";
-import { selectRigs, toUnit, type PoolPort, type SelectedRig } from "../mrr/selection";
+import { hourlyCost, isEligible, selectRigs, toUnit, type PoolPort, type SelectedRig } from "../mrr/selection";
+import type { MarketRig } from "../market";
 import type {
   Allocation,
   AllocationStatus,
@@ -103,6 +104,33 @@ export class MrrProvider implements HashrateProvider {
       },
       exclude,
     );
+  }
+
+  // Every rig free to rent for a day right now that we would use, with its price in USD.
+  async market(req: Pick<QuoteRequest, "algo" | "ports">): Promise<MarketRig[]> {
+    const [rigs, rate] = await Promise.all([this.searchRigs(req.algo, 24), this.opts.assetUsd(this.o.currency)]);
+    const ports = this.portsFor({ ...req, hashrateMh: new Decimal(0), hours: 24 });
+    const criteria = {
+      targetMh: 0,
+      hours: 24,
+      currency: this.o.currency,
+      minRpi: this.o.minRpi,
+      maxOverfillPct: this.o.maxOverfillPct,
+      maxRigs: this.o.maxRigs,
+      ports,
+    };
+    return rigs
+      .filter((r) => isEligible(r, criteria))
+      .map((r) => ({
+        mh: toUnit(r.hashrate.advertised.hash, r.hashrate.advertised.type, "mh").toNumber(),
+        usdDay: hourlyCost(r, this.o.currency)!.mul(24).mul(rate).toNumber(),
+        minHours: Math.max(Number(r.minhours), Number(r.price[this.o.currency]?.min_rental_length ?? 0)),
+        maxHours: Number(r.maxhours),
+      }));
+  }
+
+  basketLimits() {
+    return { maxOverfillPct: this.o.maxOverfillPct, maxRigs: this.o.maxRigs };
   }
 
   async quote(req: QuoteRequest): Promise<Quote> {

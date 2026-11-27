@@ -20,6 +20,11 @@ const EDITABLE: Array<{ key: SettingKey; label: string; hint: string; step?: str
   },
   { key: "orders.maxDays", label: "Longest order (days)", hint: "Customers choose 1 day up to this." },
   {
+    key: "orders.maxSize",
+    label: "Largest contract (× the minimum)",
+    hint: "Whole-rig contracts come in multiples of the coin's rig size: 10 lets a BTQ customer buy 1 to 10 GH/s, as far as the market has rigs free.",
+  },
+  {
     key: "slots.minBookedPct",
     label: "Rent a rig day once this much is sold (%)",
     hint: "Unsold time mines to the coin's house address. Lower = customers start sooner, but we pay for more unsold time.",

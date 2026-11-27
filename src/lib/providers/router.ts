@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { BASKET_DEFAULTS, type BasketOptions, type MarketRig } from "../market";
 import type { Allocation, HashrateProvider, ProviderId, ProvisionRequest, Quote, QuoteRequest } from "./types";
 
 // Chooses where an order's hashrate comes from.
@@ -46,6 +47,21 @@ export class ProviderRouter {
         ? s.value
         : { ok: false as const, provider: [...this.providers.keys()][i], reason: String(s.reason?.message ?? s.reason) },
     );
+  }
+
+  // Rigs free right now across providers that can list them (MRR), and the strictest
+  // basket limits among them.
+  async market(req: Pick<QuoteRequest, "algo" | "ports">): Promise<{ rigs: MarketRig[]; limits: BasketOptions }> {
+    const ps = [...this.providers.values()].filter((p) => p.market);
+    const lists = await Promise.all(ps.map((p) => p.market!(req)));
+    const limits = ps.reduce<BasketOptions>(
+      (l, p) => {
+        const b = p.basketLimits?.();
+        return b ? { maxOverfillPct: Math.min(l.maxOverfillPct, b.maxOverfillPct), maxRigs: Math.min(l.maxRigs, b.maxRigs) } : l;
+      },
+      { ...BASKET_DEFAULTS },
+    );
+    return { rigs: lists.flat(), limits };
   }
 
   // Cheapest first; ties go to the preference order.

@@ -66,6 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <div className="glass ml-2 hidden items-center gap-1 rounded-full p-1 md:flex">
                 <NavLink href="/buy">Buy hashrate</NavLink>
                 <NavLink href="/orders">My orders</NavLink>
+                <NavLink href="/account/saved">Saved details</NavLink>
                 {user.role === "ADMIN" && <NavLink href="/admin">Admin</NavLink>}
               </div>
             )}
@@ -95,6 +96,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="flex justify-center gap-1 border-t border-line px-2 py-1.5 md:hidden">
               <NavLink href="/buy">Buy</NavLink>
               <NavLink href="/orders">Orders</NavLink>
+              <NavLink href="/account/saved">Saved</NavLink>
               {user.role === "ADMIN" && <NavLink href="/admin">Admin</NavLink>}
             </div>
           )}

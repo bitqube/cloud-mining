@@ -203,7 +203,7 @@ async function holdRigDay(d: WorkerDeps, day: RigDay & { coin: Coin }, reason: s
     await queueAdminAlert(
       d.db,
       `${day.coin.name} rig day can't be rented`,
-      `A shared ${day.coin.name} rig with ${minutesLabel(day.bookedMinutes)} booked has failed to rent ${attempts} times. Last reason: ${reason}. The worker keeps retrying every ${RETRY_MS / 60_000} minutes; see Admin → Rigs.`,
+      `A ${day.coin.name} rig day (${day.rigMh} MH/s) with ${minutesLabel(day.bookedMinutes)} booked has failed to rent ${attempts} times. Last reason: ${reason}. The worker keeps retrying every ${RETRY_MS / 60_000} minutes; see Admin → Rigs.`,
     );
   }
 }
