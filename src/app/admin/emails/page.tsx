@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { EmailStatus } from "@prisma/client";
-import { Alert, Button, Card, Input, Page, Table, Td, cx } from "@/components/ui";
+import { Alert, Button, Card, Input, Page, SubmitButton, Table, Td, cx } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -103,7 +103,7 @@ export default async function AdminEmails({ searchParams }: { searchParams: Prom
               {e.status === "FAILED" && e.kind !== "test" && (
                 <form action={retryEmailAction}>
                   <input type="hidden" name="emailId" value={e.id} />
-                  <button className="text-accent">Retry</button>
+                  <SubmitButton className="text-accent">Retry</SubmitButton>
                 </form>
               )}
             </Td>

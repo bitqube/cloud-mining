@@ -37,24 +37,13 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   );
 }
 
+export { Button, Spinner, SubmitButton } from "./button";
+
 const button = {
   primary: "btn-primary",
   secondary: "glass text-text hover:border-line-strong",
   danger: "border border-bad/50 bg-bad/10 text-bad hover:bg-bad/20",
 };
-
-export function Button({ variant = "primary", className, ...props }: ComponentProps<"button"> & { variant?: keyof typeof button }) {
-  return (
-    <button
-      {...props}
-      className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap transition duration-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
-        button[variant],
-        className,
-      )}
-    />
-  );
-}
 
 export function ButtonLink({ variant = "primary", className, ...props }: ComponentProps<typeof Link> & { variant?: keyof typeof button }) {
   return (

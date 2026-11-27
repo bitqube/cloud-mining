@@ -8,7 +8,7 @@ import { networkStats } from "@/lib/network";
 
 const STEPS = [
   ["Choose your rig", "Pick a coin and how many days you want a full-power rig of your own, from one day to a month."],
-  ["Lock a live price", "We price it against the global hashrate market right now and hold it for 15 minutes."],
+  ["Lock a live price", "You see the exact price for the hashrate available right now, held for 15 minutes."],
   ["Pay in crypto", "Bitcoin or Ethereum. Your rig is rented for you the moment payment confirms."],
   ["Mine to your wallet", "The rig mines on the pool with your address for the whole contract. The pool pays you directly."],
 ];
@@ -20,8 +20,8 @@ const FEATURES = [
     icon: "M12 3l7 3v6c0 4.5-3 7.7-7 9-4-1.3-7-4.5-7-9V6l7-3z M9 12l2 2 4-4",
   },
   {
-    title: "Real market pricing",
-    body: "Hashrate is rented from a live global marketplace. You see the actual price for the actual rigs, locked before you pay.",
+    title: "Live, honest pricing",
+    body: "Prices follow what full-power mining rigs cost right now. You see the exact price before you pay, and it's locked while you check out.",
     icon: "M3 17l6-6 4 4 8-8 M15 7h6v6",
   },
   {

@@ -28,7 +28,9 @@ async function run(back: string, fn: (adminId: string, adminEmail: string) => Pr
     msg = (e as Error).message;
   }
   revalidatePath("/admin", "layout");
-  redirect(`${back}?${ok ? "ok" : "error"}=${encodeURIComponent(msg)}`);
+  // `back` may carry its own query (e.g. which card the message belongs to) and a #anchor.
+  const [path, hash] = back.split("#");
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${ok ? "ok" : "error"}=${encodeURIComponent(msg)}${hash ? `#${hash}` : ""}`);
 }
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -226,7 +228,7 @@ export async function toggleCoinAction(form: FormData) {
 // house address as the username. Nothing is rented.
 export async function testCoinPoolAction(form: FormData) {
   const id = str(form, "id");
-  await run(`/admin/coins/${id}`, async () => {
+  await run(`/admin/coins/${id}?at=mrr#mrr`, async () => {
     const coin = await db.coin.findUniqueOrThrow({ where: { id } });
     const target = houseTarget(coin);
     if (!target) throw new Error("Set the pool and the house address first.");
@@ -242,16 +244,22 @@ export async function testCoinPoolAction(form: FormData) {
 // the profile on the coin. Rentals start on this profile; the worker repoints them.
 export async function createCoinProfileAction(form: FormData) {
   const id = str(form, "id");
-  await run(`/admin/coins/${id}`, async () => {
+  await run(`/admin/coins/${id}?at=mrr#mrr`, async () => {
     const coin = await db.coin.findUniqueOrThrow({ where: { id } });
     const target = houseTarget(coin);
     if (!target) throw new Error("Set the pool and the house address first.");
+    // Each click makes a new pool and profile on MRR, so don't replace one by accident.
+    if (coin.mrrProfileId && form.get("replace") !== "on") {
+      throw new Error(`${coin.name} already uses MRR profile ${coin.mrrProfileId}. Tick "Replace it" to create a new one.`);
+    }
     const api = sharedMrrApi();
     const pool = await api.createPool({ ...target, type: coin.algo, name: `BitQube ${coin.id} house` });
     const profile = await api.createProfile(`BitQube ${coin.id}`, coin.algo);
     await api.setProfilePool(profile.pid, 0, pool.id);
     await db.coin.update({ where: { id }, data: { mrrProfileId: String(profile.pid) } });
-    return `MRR profile ${profile.pid} created for ${coin.algo} and saved.`;
+    return coin.mrrProfileId
+      ? `MRR profile ${profile.pid} created and saved, replacing ${coin.mrrProfileId} (still on the MRR account; delete it there if unused).`
+      : `MRR profile ${profile.pid} created for ${coin.algo} and saved.`;
   });
 }
 

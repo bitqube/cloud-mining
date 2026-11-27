@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Flash } from "@/components/flash";
-import { Page, Table, Td } from "@/components/ui";
+import { Page, SubmitButton, Table, Td } from "@/components/ui";
 import { coinHashrate } from "@/lib/coin-format";
 import { coinProblems } from "@/lib/coins";
 import { db } from "@/lib/db";
@@ -35,7 +35,7 @@ export default async function AdminCoins({ searchParams }: { searchParams: Promi
               <Td>
                 <form action={toggleCoinAction}>
                   <input type="hidden" name="id" value={c.id} />
-                  <button className={c.enabled ? "text-ok" : "text-muted"}>{c.enabled ? "On sale" : "Off"}</button>
+                  <SubmitButton className={c.enabled ? "text-ok" : "text-muted"}>{c.enabled ? "On sale" : "Off"}</SubmitButton>
                 </form>
               </Td>
             </tr>

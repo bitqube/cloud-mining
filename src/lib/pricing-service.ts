@@ -57,7 +57,7 @@ export async function rigDayCost(router: ProviderRouter, coin: Coin, now = Date.
   if (hit && now - hit.at < RIG_COST_TTL_MS) return hit.costUsd;
   const rigMh = new Decimal(coin.rigMh.toString());
   const [best] = router.rank(await router.quoteAll({ algo: coin.algo, hashrateMh: rigMh, hours: 24, ports: coinPorts(coin) }));
-  if (!best) throw new QuoteUnavailableError(`no ${coin.name} rigs of that size are free on the market right now`);
+  if (!best) throw new QuoteUnavailableError(`no ${coin.name} hashrate is available right now`);
   const costUsd = best.costUsd.mul(rigMh).div(best.hashrateMh);
   rigCostCache.set(coin.id, { at: now, costUsd });
   return costUsd;
@@ -87,8 +87,8 @@ async function wholeRigDayCost(router: ProviderRouter, coin: Coin, mh: Decimal, 
     const unit = { unit: coin.unit, unitMh: Number(coin.unitMh) };
     throw new QuoteUnavailableError(
       free.gt(0)
-        ? `only ${coinHashrate(free, unit)} of ${coin.name} rigs can be rented for ${days} day${days === 1 ? "" : "s"} right now. Choose less hashrate or fewer days.`
-        : `no ${coin.name} rigs can be rented for ${days} day${days === 1 ? "" : "s"} right now. Try fewer days, or again later.`,
+        ? `only ${coinHashrate(free, unit)} of ${coin.name} hashrate is available for ${days} day${days === 1 ? "" : "s"} right now. Choose less hashrate or fewer days.`
+        : `no ${coin.name} hashrate is available for ${days} day${days === 1 ? "" : "s"} right now. Try fewer days, or again later.`,
     );
   }
   return best.costUsd.mul(mh).div(best.hashrateMh).div(days);

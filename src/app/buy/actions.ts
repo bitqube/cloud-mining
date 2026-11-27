@@ -33,7 +33,7 @@ export async function quoteAction(_: BuyState, form: FormData): Promise<BuyState
   } catch (e) {
     if (e instanceof QuoteUnavailableError) return { error: `Not available right now: ${e.message}` };
     console.error("quote failed", e);
-    return { error: "We could not reach the hashrate market. Please try again in a minute." };
+    return { error: "We couldn't get a live price just now. Please try again in a minute." };
   }
   redirect(`/buy/quote/${quoteId}`);
 }

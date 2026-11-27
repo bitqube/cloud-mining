@@ -167,7 +167,7 @@ export function BuyForm({
                     key={k}
                     onClick={() => setSize(String(k))}
                     disabled={!can}
-                    title={can ? undefined : `Not enough rigs free for ${daysNum || 1} day${daysNum === 1 ? "" : "s"} right now`}
+                    title={can ? undefined : `Not available for ${daysNum || 1} day${daysNum === 1 ? "" : "s"} right now`}
                     className={cx(
                       "num flex-1 rounded-xl px-3 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-35",
                       size === String(k) ? "bg-accent text-accent-ink shadow-[0_0_20px_-6px_var(--accent)]" : "text-muted hover:text-text",
@@ -187,14 +187,14 @@ export function BuyForm({
               {freeNow !== null && (
                 <p className="pb-6 text-xs text-muted">
                   <span className="live-dot mr-1.5 inline-block align-middle" />
-                  {shortHashrate(freeNow, coin)} free on the rig market for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now
+                  {shortHashrate(freeNow, coin)} available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now
                   {fillable && fillable.length > 0 ? `; up to ${shortHashrate(coin.rigMh * Math.max(...fillable), coin)} per order` : ""}.
                 </p>
               )}
             </div>
             {!sizeOk && sizeNum > 0 && (
               <Alert tone="warn">
-                There aren&apos;t enough rigs free to rent {shortHashrate(mh, coin)} for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now.
+                {shortHashrate(mh, coin)} isn&apos;t available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now.
                 {fillable && fillable.length > 0 ? ` Choose up to ${shortHashrate(coin.rigMh * Math.max(...fillable), coin)}, or fewer days.` : " Try fewer days, or again a little later."}
               </Alert>
             )}
@@ -236,7 +236,7 @@ export function BuyForm({
             <>
               <p>
                 <span className="font-medium text-text">How it works.</span> You choose the hashrate, from {shortHashrate(coin.rigMh, coin)}{" "}
-                up, and full-power {coin.name} rigs adding up to it are rented for you alone from the MiningRigRentals market as soon as your
+                up, and full-power {coin.name} rigs adding up to it are set up for you alone as soon as your
                 payment confirms, usually within minutes. They mine with your address on the pool around the clock for every day you buy, so
                 the pool pays what they find straight to your wallet. We email you when mining starts and when it ends.
               </p>
@@ -288,7 +288,7 @@ export function BuyForm({
 
         <div className="mt-auto hidden pt-6 lg:block">
           <Button disabled={pending || !daysNum || !sizeOk} className="w-full py-3">
-            {pending ? "Scanning the market…" : "Get live price"}
+            {pending ? "Checking availability…" : "Get live price"}
           </Button>
           <p className="mt-3 text-center text-[11px] text-muted">Price locks for 15 minutes. No charge until you pay.</p>
         </div>
@@ -304,7 +304,7 @@ export function BuyForm({
             <div className="text-[11px] text-muted">{estUsd !== null ? `≈ ${usd(estUsd)}` : "Price locks for 15 min"}</div>
           </div>
           <Button disabled={pending || !daysNum || !sizeOk} className="shrink-0 px-6 py-3">
-            {pending ? "Scanning…" : "Get live price"}
+            {pending ? "Checking…" : "Get live price"}
           </Button>
         </div>
       </div>

@@ -3,6 +3,8 @@ import QRCode from "qrcode";
 import type { Payment } from "@prisma/client";
 import { Alert, Card } from "@/components/ui";
 import { dateTime, usd } from "@/lib/format";
+import { LivePaymentSteps } from "@/components/payment-tracker";
+import type { Progress } from "@/lib/payment-progress";
 import { AutoRefresh, CopyButton, Countdown } from "./btq-live";
 
 const NAMES = { BTC: "Bitcoin", ETH: "Ethereum" } as const;
@@ -14,7 +16,7 @@ function paymentUri(method: "BTC" | "ETH", address: string, amount: Decimal): st
 
 // A BTC or ETH payment through NOWPayments, until it is confirmed: where to send, how
 // much, how long the amount is held, and progress once the payment is seen.
-export async function CryptoPaymentCard({ payment }: { payment: Payment }) {
+export async function CryptoPaymentCard({ payment, progress }: { payment: Payment; progress?: Progress | null }) {
   const method = payment.method as "BTC" | "ETH";
   const address = payment.payAddress!;
   const due = new Decimal(payment.amountAsset!.toString());
@@ -94,7 +96,7 @@ export async function CryptoPaymentCard({ payment }: { payment: Payment }) {
           <p className="text-xs text-muted">If your wallet or exchange takes its fee out of the amount, add it on top so we receive the full amount.</p>
         </div>
       </div>
-      <div className="mt-5 border-t border-line pt-4">{status}</div>
+      <div className="mt-5 border-t border-line pt-4">{progress ? <LivePaymentSteps initial={progress} /> : status}</div>
     </Card>
   );
 }

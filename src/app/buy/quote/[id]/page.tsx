@@ -63,7 +63,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <ButtonLink href={`/orders/${quote.order.id}`}>View your order</ButtonLink>
           ) : expired ? (
             <div className="space-y-4">
-              <p className="text-sm text-muted">This price has expired. Market prices move, so please get a fresh one.</p>
+              <p className="text-sm text-muted">This price has expired. Hashrate prices move, so please get a fresh one.</p>
               <ButtonLink href={`/buy?coin=${coin.id}`}>Get a new price</ButtonLink>
             </div>
           ) : kycBlock ? (

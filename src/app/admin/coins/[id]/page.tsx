@@ -13,7 +13,7 @@ export default async function AdminCoin({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; at?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const coin = await db.coin.findUnique({ where: { id } });
@@ -25,7 +25,7 @@ export default async function AdminCoin({
 
   return (
     <Page title={`${coin.name} (${coin.id})`}>
-      <Flash sp={sp} />
+      {sp.at !== "mrr" && <Flash sp={sp} />}
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <Card title="Setup">
           <form action={saveCoinAction} className="space-y-4">
@@ -69,10 +69,15 @@ export default async function AdminCoin({
               </Field>
             </div>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="ownPoolAllowed" defaultChecked={coin.ownPoolAllowed} disabled={coin.portsByDifficulty} />
+              <input type="checkbox" name="ownPoolAllowed" defaultChecked={coin.ownPoolAllowed} />
               Customers may use their own pool
-              {coin.portsByDifficulty && <span className="text-xs text-muted">(not for BTQ: rigs are matched to our pool&apos;s ports)</span>}
             </label>
+            {coin.portsByDifficulty && (
+              <p className="-mt-2 text-xs text-muted">
+                Rigs are still chosen to suit our pool&apos;s difficulty ports. A customer&apos;s own pool gets the rig on the port they enter, so
+                it must handle {coin.algo} rigs of this size.
+              </p>
+            )}
             <Button>Save</Button>
           </form>
         </Card>
@@ -97,11 +102,14 @@ export default async function AdminCoin({
             </div>
           </Card>
           <Card title="MiningRigRentals">
-            <div className="space-y-4 text-sm">
+            <div id="mrr" className="scroll-mt-24 space-y-4 text-sm">
+              {sp.at === "mrr" && <Flash sp={sp} />}
               <form action={testCoinPoolAction} className="space-y-2">
                 <input type="hidden" name="id" value={coin.id} />
                 <p className="text-muted">MRR connects to the pool with the house address and checks it gets work. Nothing is rented.</p>
-                <Button variant="secondary">Test pool</Button>
+                <Button variant="secondary" pendingText="Testing… (up to 30 seconds)">
+                  Test pool
+                </Button>
               </form>
               <form action={createCoinProfileAction} className="space-y-2 border-t border-line pt-4">
                 <input type="hidden" name="id" value={coin.id} />
@@ -109,7 +117,14 @@ export default async function AdminCoin({
                   Creates a {coin.algo} pool profile on the MRR account, mining to the house address, and saves it here. Rentals start on it
                   and are switched to each slot&apos;s pool.
                 </p>
-                <Button variant="secondary">Create MRR profile</Button>
+                {coin.mrrProfileId && (
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="replace" /> Replace it (current profile: {coin.mrrProfileId})
+                  </label>
+                )}
+                <Button variant="secondary" pendingText="Creating…">
+                  Create MRR profile
+                </Button>
               </form>
             </div>
           </Card>

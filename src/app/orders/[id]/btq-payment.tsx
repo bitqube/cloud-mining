@@ -4,11 +4,15 @@ import type { Payment } from "@prisma/client";
 import { Alert, Card } from "@/components/ui";
 import { isPaidInFull, paymentUri } from "@/lib/btq/payments";
 import { dateTime } from "@/lib/format";
+import { LivePaymentSteps } from "@/components/payment-tracker";
+import type { Progress } from "@/lib/payment-progress";
 import { AutoRefresh, CopyButton, Countdown } from "./btq-live";
 
 // What a customer paying in BTQ sees until the order is paid: where to send, how much,
 // how long they have, and live progress once the node sees the payment.
-export async function BtqPaymentCard({ payment, minConf }: { payment: Payment; minConf: number }) {
+// With `progress`, the bottom shows the same live steps as the BTC/ETH card and the
+// floating tracker; without it (the BTC/ETH card already shows them), the old status line.
+export async function BtqPaymentCard({ payment, minConf, progress }: { payment: Payment; minConf: number; progress?: Progress | null }) {
   const address = payment.providerRef!;
   const due = new Decimal(payment.amountAsset!.toString());
   const got = new Decimal(payment.receivedAsset?.toString() ?? 0);
@@ -110,7 +114,7 @@ export async function BtqPaymentCard({ payment, minConf }: { payment: Payment; m
           )}
         </div>
       </div>
-      <div className="mt-5 border-t border-line pt-4">{status}</div>
+      <div className="mt-5 border-t border-line pt-4">{progress ? <LivePaymentSteps initial={progress} /> : status}</div>
     </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { Button, Card, Field, Input, Page, Table, Td } from "@/components/ui";
+import { Button, Card, Field, Input, Page, SubmitButton, Table, Td } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { minutesLabel, planMinutes } from "@/lib/coin-format";
 import { db } from "@/lib/db";
@@ -27,7 +27,7 @@ export default async function AdminPackages({ searchParams }: { searchParams: Pr
               <Td>
                 <form action={togglePackageAction}>
                   <input type="hidden" name="id" value={p.id} />
-                  <button className={p.active ? "text-ok" : "text-muted"}>{p.active ? "Shown" : "Hidden"}</button>
+                  <SubmitButton className={p.active ? "text-ok" : "text-muted"}>{p.active ? "Shown" : "Hidden"}</SubmitButton>
                 </form>
               </Td>
             </tr>

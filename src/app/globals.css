@@ -417,3 +417,102 @@ input[type="range"].range::-moz-range-thumb {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Payment tracker: blocks stacking up as confirmations arrive, and a moving sheen on the
+   active step's line. */
+.pt-block {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong, var(--line));
+  background: transparent;
+  transition: background 0.4s, border-color 0.4s, transform 0.4s;
+}
+.pt-block[data-on="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  animation: pt-drop 0.5s var(--ease-out) both;
+}
+.pt-block[data-next="true"] {
+  border-color: var(--accent);
+  animation: pt-wait 1.6s ease-in-out infinite;
+}
+@keyframes pt-drop {
+  from {
+    transform: translateY(-8px) scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes pt-wait {
+  50% {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+.pt-line {
+  position: relative;
+  overflow: hidden;
+}
+.pt-line[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent, var(--accent), transparent);
+  animation: pt-flow 1.4s linear infinite;
+}
+@keyframes pt-flow {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+.pt-pop {
+  animation: rise 0.45s var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pt-block,
+  .pt-block[data-on="true"],
+  .pt-block[data-next="true"],
+  .pt-line[data-active="true"]::after,
+  .pt-pop {
+    animation: none;
+  }
+}
+
+/* Busy spinner: buttons while their form runs, and page loading screens. */
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+.spinner-sm {
+  width: 11px;
+  height: 11px;
+  border-width: 1.5px;
+}
+.spinner-lg {
+  width: 28px;
+  height: 28px;
+  border-width: 2.5px;
+  color: var(--accent);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
+}

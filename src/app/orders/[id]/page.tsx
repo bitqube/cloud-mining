@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { dateTime, usd } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { BtqPaymentCard } from "./btq-payment";
+import { LivePaymentSteps } from "@/components/payment-tracker";
+import { progressOf } from "@/lib/payment-progress";
 import { CryptoPaymentCard } from "./crypto-payment";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +61,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     btq &&
     ((order.status === "PENDING_PAYMENT" && btq.status !== "CONFIRMED") ||
       (order.status === "CANCELLED" && Number(btq.receivedAsset ?? 0) > 0));
-  const minConf = showBtq ? (await getSettings(db))["btq.confirmations"] : 0;
+  const minConf = (await getSettings(db))["btq.confirmations"];
   // BTC/ETH through NOWPayments: while unpaid, and after a cancel if coins arrived late.
   const crypto = order.payments.findLast((p) => (p.method === "BTC" || p.method === "ETH") && p.payAddress);
   const showCrypto =
@@ -68,6 +70,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     (order.status === "PENDING_PAYMENT" || (order.status === "CANCELLED" && Number(crypto.receivedAsset ?? 0) > 0));
   const otherPending =
     order.status === "PENDING_PAYMENT" ? live.filter((p) => p.method !== "BTQ" && p.status === "PENDING" && !p.payAddress) : [];
+  // Live steps from payment to mining, while the order is on its way.
+  const progress = order.status !== "CANCELLED" ? await progressOf(order, { btqConfirmations: minConf }) : null;
+  const showProgress = !showCrypto && !showBtq && progress && (progress.stage === "confirmed" || progress.stage === "renting");
   const mining = order.slots.find((s) => s.status === "MINING");
   const whole = Number(order.sharePct) >= 100;
   const events: Record<string, string> = whole ? { ...PUBLIC_EVENTS, ...WHOLE_RIG_EVENTS } : PUBLIC_EVENTS;
@@ -115,8 +120,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           )}
         </div>
         <div className={showBtq || showCrypto ? "order-first space-y-6 lg:order-none" : "space-y-6"}>
-          {showCrypto && <CryptoPaymentCard payment={crypto} />}
-          {showBtq && <BtqPaymentCard payment={btq} minConf={minConf} />}
+          {showCrypto && <CryptoPaymentCard payment={crypto} progress={progress} />}
+          {showBtq && <BtqPaymentCard payment={btq} minConf={minConf} progress={showCrypto ? null : progress} />}
+          {showProgress && (
+            <Card title="Getting your hashrate ready">
+              <LivePaymentSteps initial={progress} />
+            </Card>
+          )}
           {live.length > 1 && (
             <Card title="Payment">
               <ul className="space-y-2 text-sm">

@@ -128,7 +128,7 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
     await expect(createQuote(db, router, { userId: u.id, coinId: "BTQ", planId: plan.id, days: 1, size: 11 })).rejects.toThrow(/largest contract/);
     const { router: thin } = fakeRouter(2_500);
     await expect(createQuote(db, thin, { userId: u.id, coinId: "BTQ", planId: plan.id, days: 1, size: 3 })).rejects.toThrow(
-      /only 2,500 MH\/s of BitQube rigs can be rented for 1 day/,
+      /only 2,500 MH\/s of BitQube hashrate is available for 1 day/,
     );
     const shared = await db.plan.create({ data: { name: "Starter", sharePct: 10, active: true } });
     await expect(createQuote(db, router, { userId: u.id, coinId: "BTQ", planId: shared.id, days: 1, size: 2 })).rejects.toThrow(QuoteUnavailableError);

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { PaymentTracker } from "@/components/payment-tracker";
+import { SubmitButton } from "@/components/button";
 import { Suspense } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Syne } from "next/font/google";
 import { NavLink } from "@/components/nav-link";
@@ -78,7 +80,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <ThemeToggle />
               {user ? (
                 <form action={logoutAction}>
-                  <button className="rounded-full px-2 py-1.5 text-muted transition hover:text-text sm:px-3">Log out</button>
+                  <SubmitButton className="rounded-full px-2 py-1.5 text-muted transition hover:text-text sm:px-3">Log out</SubmitButton>
                 </form>
               ) : (
                 <>
@@ -103,6 +105,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
 
         <main className="flex-1">{children}</main>
+        {user && <PaymentTracker />}
 
         <footer className="border-t border-line">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-muted sm:flex-row sm:px-6">
