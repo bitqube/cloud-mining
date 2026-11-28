@@ -320,6 +320,25 @@ export function verifyEmail(link: string, validHours: number): Content {
   });
 }
 
+export function loginCodeEmail(code: string, validMinutes: number, signup: boolean): Content {
+  return render({
+    subject: signup ? "Your BitQube Cloud Mining confirmation code" : "Your BitQube Cloud Mining login code",
+    preheader: `Your one-time code. It expires in ${validMinutes} minutes.`,
+    eyebrow: "Security",
+    tone: "accent",
+    heading: signup ? "Confirm your email" : "Your login code",
+    blocks: [
+      signup ? "Enter this code to confirm your email address and finish creating your account." : "Enter this code to finish logging in.",
+      { stats: [["One-time code", `${code.slice(0, 3)} ${code.slice(3)}`]] },
+      {
+        note: `The code works once and expires in ${validMinutes} minutes. Never share it: BitQube staff will never ask for it. If you didn't try to ${signup ? "sign up" : "log in"}, someone may know your password; change it from the login page.`,
+      },
+    ],
+    banner: false,
+    footer: CUSTOMER_FOOTER,
+  });
+}
+
 export function passwordResetEmail(link: string, validMinutes: number): Content {
   return render({
     subject: "Reset your BitQube Cloud Mining password",
@@ -712,6 +731,7 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
   return [
     { key: "welcome", content: welcomeEmail({ name: "Asha" }) },
     { key: "password.reset", content: passwordResetEmail(`${appUrl()}/reset?token=sample`, 60) },
+    { key: "login.code", content: loginCodeEmail("482913", 10, false) },
     { key: "email.verify", content: verifyEmail(`${appUrl()}/verify?token=sample`, 24) },
     {
       key: "order.placed",

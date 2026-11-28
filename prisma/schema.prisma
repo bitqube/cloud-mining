@@ -112,6 +112,7 @@ model User {
   totpLastStep    Int? // the last 30-second step accepted, so a code can't be used twice
   createdAt       DateTime        @default(now())
   emailVerifications EmailVerification[]
+  emailOtps       EmailOtp[]
   orders          Order[]
   quotes          Quote[]
   pricingChanges  PricingChange[] @relation("PricingChangeTarget")
@@ -490,6 +491,23 @@ model EmailVerification {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// A 6-digit code emailed at signup and at every login (lib/email-otp.ts). The browser
+// holds a random token (cookie) naming its row; only hashes are stored.
+model EmailOtp {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // "signup" | "login"
+  tokenHash String    @unique
+  codeHash  String
+  attempts  Int       @default(0)
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())

@@ -49,6 +49,8 @@ export async function queueAdminAlert(db: Db, subject: string, message: string, 
 // and a database backup then can't be used to get into an account.
 const ONE_TIME_LINK = /([?&]token=)[A-Za-z0-9_-]{16,}/g;
 function redacted(e: Pick<Email, "kind" | "text" | "html">) {
+  // A login code is in the same position: the stored copy keeps only that one was sent.
+  if (e.kind === "login.code") return { text: "[one-time code email; content removed after sending]", html: "<p>[one-time code email; content removed after sending]</p>" };
   if (e.kind !== "password.reset" && e.kind !== "email.verify") return {};
   return { text: e.text.replace(ONE_TIME_LINK, "$1[removed-after-sending]"), html: e.html.replace(ONE_TIME_LINK, "$1[removed-after-sending]") };
 }

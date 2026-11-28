@@ -28,7 +28,7 @@ export function AuthForm({ mode, action }: { mode: "login" | "signup"; action: (
           <Input name="password" type="password" required autoComplete={signup ? "new-password" : "current-password"} />
         </Field>
         {!signup && (
-          <Field label="Authenticator code" hint="Only if you've turned on two-step login.">
+          <Field label="Authenticator code" hint="Admins, and anyone who turned on the authenticator app. Everyone also gets a code by email next.">
             <Input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="6 digits" className="num" />
           </Field>
         )}

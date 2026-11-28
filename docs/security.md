@@ -7,26 +7,31 @@ Every page under `/admin` calls `requireAdmin()` itself, before it reads anythin
 rely on the check in `admin/layout.tsx`: Next.js renders a page alongside its layout, so a
 page without its own check sends its data to logged-out visitors.
 
-## Two-step login
-A 6-digit code from an authenticator app, on top of the password (`src/lib/totp.ts`,
-Account → Security). Required for admins: until it is on, admin pages send them to the
-setup page. Customers may turn it on.
+## Logging in
+Every login has a second step: after the password, a 6-digit code is emailed
+(`src/lib/email-otp.ts`); it works once, for 10 minutes, with 5 tries. The session starts
+only when the code comes back in the same browser. New accounts confirm their email the
+same way at signup, before the account opens.
 
-- **Lost phone:** another admin presses "2-step on · reset" in Admin → Users. The person
-  is logged out and sets it up again at the next login.
+Admins need a third thing as well: a code from an authenticator app (`src/lib/totp.ts`,
+Account → Security). Until it is set up, admin pages send them to the setup page.
+Customers may turn the authenticator on too.
+
+- **Email is down (SMTP):** nobody can log in until it is back; people already logged in
+  are not affected (sessions last 30 days). Check Admin → Emails from a logged-in session.
+- **Admin lost their phone:** another admin presses "2-step on · reset" in Admin → Users.
+  The person is logged out and sets the authenticator up again at the next login.
 - **The only admin lost their phone:** on the server, clear it in the database:
   `UPDATE "User" SET "totpSecret" = NULL, "totpEnabledAt" = NULL, "totpLastStep" = NULL WHERE email = '…';`
-- A password reset does not log a two-step account in; it sends them to the login page.
-
-## New accounts
-The email address must be confirmed (a link we send) before prices or orders. Accounts
-that existed before this was added count as confirmed.
+- A password reset logs a customer in (the reset link came by email); an account with the
+  authenticator on is sent to the login page instead.
 
 ## Limits (`src/lib/rate-limit.ts`, table `Throttle`)
 | What | Limit |
 |---|---|
 | Wrong logins | 10 per email and 30 per network address, per 15 minutes |
 | New accounts | 5 per network address per hour |
+| Login codes by email | 6 per account per 15 minutes; 30 wrong codes per network address per 15 minutes |
 | Password-reset emails | 10 per network address per hour |
 | Price checks | 30 per customer per hour |
 | Orders | 20 per customer per day, at most 3 waiting for payment |

@@ -3,7 +3,8 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { watchDeposits } from "./btq/payments";
 import { deliverPendingEmails, queueEmail } from "./email/outbox";
-import { passwordResetEmail } from "./email/templates";
+import { consumeEmailOtp, createEmailOtp, maskEmail, pendingEmailOtp } from "./email-otp";
+import { loginCodeEmail, passwordResetEmail } from "./email/templates";
 import { allow, blocked, clear, HOUR } from "./rate-limit";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -13,7 +14,7 @@ process.env.ADMIN_ALERT_EMAIL = "ops@bitqube.test";
 describe.skipIf(!url)("security hardening (integration)", () => {
   beforeEach(async () => {
     await db.$executeRawUnsafe(
-      `TRUNCATE "Throttle","Email","EmailVerification","PasswordReset","OrderEvent","Transfer","Rental","Slot","RigDay","Payment","Order","Quote","Session","PricingChange","User","Setting" CASCADE`,
+      `TRUNCATE "Throttle","Email","EmailOtp","EmailVerification","PasswordReset","OrderEvent","Transfer","Rental","Slot","RigDay","Payment","Order","Quote","Session","PricingChange","User","Setting" CASCADE`,
     );
   });
   afterAll(async () => {
@@ -29,6 +30,45 @@ describe.skipIf(!url)("security hardening (integration)", () => {
     expect(await allow(db, "k", 3, HOUR, new Date(t0.getTime() + HOUR + 1))).toBe(true); // new window
     await clear(db, "k");
     expect(await blocked(db, "k", 3, t0)).toBe(false);
+  });
+
+  it("emails codes that work once, for ten minutes, with five tries", async () => {
+    const user = await db.user.create({ data: { email: "otp@x.io", passwordHash: "x" } });
+    const t0 = new Date("2026-11-29T10:00:00Z");
+    const a = await createEmailOtp(db, user.id, "login", t0);
+    expect(a.code).toMatch(/^\d{6}$/);
+    const wrong = a.code === "000000" ? "000001" : "000000";
+
+    // Needs the browser's token and the emailed code together.
+    expect(await consumeEmailOtp(db, "someone-elses-token", a.code, t0)).toMatchObject({ ok: false, reason: "expired" });
+    expect(await consumeEmailOtp(db, a.token, wrong, t0)).toMatchObject({ ok: false, reason: "wrong", left: 4 });
+    const ok = await consumeEmailOtp(db, a.token, ` ${a.code.slice(0, 3)} ${a.code.slice(3)} `, t0);
+    expect(ok).toMatchObject({ ok: true, purpose: "login" });
+    expect(await consumeEmailOtp(db, a.token, a.code, t0)).toMatchObject({ ok: false, reason: "expired" }); // once only
+
+    // Five wrong tries end a challenge, even if the sixth is right.
+    const b = await createEmailOtp(db, user.id, "login", t0);
+    for (let i = 0; i < 4; i++) expect((await consumeEmailOtp(db, b.token, wrong === b.code ? "999999" : wrong, t0)).ok).toBe(false);
+    expect(await consumeEmailOtp(db, b.token, wrong === b.code ? "999999" : wrong, t0)).toMatchObject({ ok: false, reason: "expired" });
+    expect(await consumeEmailOtp(db, b.token, b.code, t0)).toMatchObject({ ok: false, reason: "expired" });
+
+    // A new code replaces the old one; codes lapse after ten minutes.
+    const c = await createEmailOtp(db, user.id, "signup", t0);
+    const d = await createEmailOtp(db, user.id, "signup", t0);
+    expect(await pendingEmailOtp(db, c.token, t0)).toBeNull();
+    expect(await consumeEmailOtp(db, d.token, d.code, new Date(t0.getTime() + 11 * 60_000))).toMatchObject({ ok: false, reason: "expired" });
+    const e = await createEmailOtp(db, user.id, "signup", t0);
+    expect(await consumeEmailOtp(db, e.token, e.code, new Date(t0.getTime() + 9 * 60_000))).toMatchObject({ ok: true, purpose: "signup" });
+    expect(maskEmail("ramesh@example.com")).toBe("ra••••@example.com");
+  });
+
+  it("keeps no copy of a login code once its email is sent", async () => {
+    const e = await queueEmail(db, { to: "a@b.io", kind: "login.code", ...loginCodeEmail("482913", 10, false) });
+    const sent: string[] = [];
+    await deliverPendingEmails(db, async (m) => void sent.push(m.text));
+    expect(sent[0]).toContain("482 913");
+    const stored = await db.email.findUniqueOrThrow({ where: { id: e.id } });
+    expect(stored.html + stored.text).not.toMatch(/482/);
   });
 
   it("removes one-time links from the stored copy once an email is sent", async () => {

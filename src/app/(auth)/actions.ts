@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   cleanEmail,
@@ -18,9 +19,10 @@ import {
   verifyPasswordOrDummy,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { consumeEmailOtp, createEmailOtp, OTP_VALID_MINUTES, pendingEmailOtp, type OtpPurpose } from "@/lib/email-otp";
 import { smtpSender } from "@/lib/email/mailer";
 import { queueEmail, sendQueuedNow } from "@/lib/email/outbox";
-import { appUrl, passwordResetEmail, verifyEmail } from "@/lib/email/templates";
+import { appUrl, loginCodeEmail, passwordResetEmail, verifyEmail, welcomeEmail } from "@/lib/email/templates";
 import { flashQuery } from "@/lib/flash";
 import { allow, blocked, clear, clientIp, HOUR, MINUTE } from "@/lib/rate-limit";
 import { verifyTotp } from "@/lib/totp";
@@ -39,6 +41,31 @@ const cleanName = (v: FormDataEntryValue | null) =>
     .replace(/[\u0000-\u001f\u007f<>]/g, "")
     .trim()
     .slice(0, 80) || null;
+
+// The second step of signing up or logging in: a code by email. The browser keeps a token
+// for the challenge in a short-lived cookie; the session starts in verifyCodeAction.
+const OTP_COOKIE = "bq_otp";
+const CODES_PER_USER = 6; // emails per 15 minutes
+
+async function startEmailCode(user: { id: string; email: string }, purpose: OtpPurpose): Promise<boolean> {
+  if (!(await allow(db, `otp:user:${user.id}`, CODES_PER_USER, WINDOW))) return false;
+  const { token, code } = await createEmailOtp(db, user.id, purpose);
+  (await cookies()).set(OTP_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: OTP_VALID_MINUTES * 60,
+  });
+  const queued = await queueEmail(db, { to: user.email, kind: "login.code", ...loginCodeEmail(code, OTP_VALID_MINUTES, purpose === "signup") });
+  if (process.env.NODE_ENV !== "production") console.log(`[dev] login code for ${user.email}: ${code}`);
+  try {
+    await sendQueuedNow(db, smtpSender(), queued.id); // otherwise the worker sends it within a tick
+  } catch (e) {
+    console.error("login code email:", (e as Error).message);
+  }
+  return true;
+}
 
 // Sends (or re-sends) the "confirm your email" link. Quiet if one went out a moment ago.
 async function sendVerification(userId: string, email: string) {
@@ -64,9 +91,9 @@ export async function signupAction(_: FormState, form: FormData): Promise<FormSt
   if (await db.user.findUnique({ where: { email } })) return { error: "An account with that email already exists." };
 
   const user = await db.user.create({ data: { email, name: cleanName(form.get("name")), passwordHash: await hashPassword(password) } });
-  await sendVerification(user.id, email);
-  await createSession(user.id);
-  redirect("/buy");
+  // No session yet: the account opens once the emailed code proves the address.
+  await startEmailCode(user, "signup");
+  redirect("/code");
 }
 
 export async function resendVerificationAction() {
@@ -103,9 +130,46 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
     if (step === null) return fail("That authenticator code is wrong or has expired. Try the next one.");
     await db.user.update({ where: { id: user.id }, data: { totpLastStep: step } });
   }
-  await clear(db, emailKey);
+  // Password (and authenticator code) accepted: now the code by email, for everyone.
+  if (!(await startEmailCode(user, user.emailVerifiedAt ? "login" : "signup"))) {
+    return { error: "Too many login codes were sent to this account. Try again in 15 minutes." };
+  }
+  redirect("/code");
+}
+
+// The emailed code, from /code. Starts the session.
+export async function verifyCodeAction(_: FormState, form: FormData): Promise<FormState> {
+  const ipKey = `otp:ip:${await clientIp()}`;
+  if (await blocked(db, ipKey, LOGIN_FAILS_PER_IP)) return { error: "Too many attempts. Try again in 15 minutes." };
+  const jar = await cookies();
+  const res = await consumeEmailOtp(db, jar.get(OTP_COOKIE)?.value, String(form.get("code") ?? ""));
+  if (!res.ok) {
+    await allow(db, ipKey, LOGIN_FAILS_PER_IP, WINDOW);
+    if (res.reason === "expired") {
+      jar.delete(OTP_COOKIE);
+      return { error: "That code has expired or was tried too many times. Log in again to get a new one." };
+    }
+    return { error: `That code is not right. ${res.left} ${res.left === 1 ? "try" : "tries"} left.` };
+  }
+  jar.delete(OTP_COOKIE);
+  const { user } = res;
+  await clear(db, `login:email:${user.email}`);
+  // The code arrived in their inbox, so the address is theirs.
+  if (!user.emailVerifiedAt) {
+    await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+    await queueEmail(db, { to: user.email, kind: "welcome", ...welcomeEmail(user) });
+  }
   await createSession(user.id);
-  redirect(user.role === "ADMIN" ? "/admin" : "/orders");
+  redirect(user.role === "ADMIN" ? "/admin" : res.purpose === "signup" ? "/buy" : "/orders");
+}
+
+// "Send a new code" on /code: replaces the challenge (the old code stops working).
+export async function resendCodeAction(): Promise<void> {
+  const jar = await cookies();
+  const pending = await pendingEmailOtp(db, jar.get(OTP_COOKIE)?.value);
+  if (!pending) redirect("/login");
+  const sent = await startEmailCode(pending.user, pending.purpose as OtpPurpose);
+  redirect(`/code?${flashQuery(sent ? "ok" : "error", sent ? "We sent a new code. The earlier one no longer works." : "Too many codes were sent. Wait 15 minutes, then log in again.")}`);
 }
 
 export async function logoutAction() {
