@@ -113,6 +113,18 @@ describe("hourlyCost / portFor", () => {
     expect(portFor(coinRider, parsePoolPorts("10032:0.02:16:0.05"))).toBeUndefined();
   });
 
+  it("routes rigs of every size seen on MRR (2026-11-29) to a port that starts inside their window", async () => {
+    const { portFor } = await import("./selection");
+    const { parsePoolPorts } = await import("../providers/index");
+    const ports = parsePoolPorts("10008:4.1:16:5,10032:0.02:16:0.05,10064:16:256:40,10128:0.1:4:0.25,10256:1000:9000,10512:64:1000:200");
+    const D = 2 ** 32;
+    const at = (mh: number, lo: number, hi: number) => portFor(rig(String(mh), mh, 0, { optimal_diff: { min: String(lo * D), max: String(hi * D) } }), ports);
+    expect(at(3000, 3.49, 20.95)).toBe(10008);
+    expect(at(20000, 23.28, 139.7)).toBe(10064);
+    expect(at(50000, 58.21, 349.25)).toBe(10512);
+    expect(at(100000, 116.42, 698.49)).toBe(10512);
+  });
+
   it("parses POOL_PORTS with and without a starting difficulty", async () => {
     const { parsePoolPorts } = await import("../providers/index");
     expect(parsePoolPorts("10032:0.04:16, 10008:1:16:2")).toEqual([
