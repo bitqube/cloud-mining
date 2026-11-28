@@ -8,7 +8,7 @@ import { committedRigSpendUsd, logEvent } from "../lib/order-service";
 import { coinPorts } from "../lib/providers";
 import type { ProviderRouter } from "../lib/providers/router";
 import type { AllocationState, HashrateProvider, StratumTarget } from "../lib/providers/types";
-import { rigBudget } from "../lib/pricing";
+import { OVERFILL, rigBudget } from "../lib/pricing";
 import { getSettings, type Settings } from "../lib/settings";
 import { allocate, layout, slotAt, SLOT_LEAD_MS, type DayState } from "../lib/slots";
 
@@ -30,6 +30,11 @@ export interface WorkerDeps {
   // provider's default currency is used and MRR refuses if the balance is short.
   rentalCurrency?: (needUsd: Decimal) => Promise<{ currency: MrrCurrency | null; balances: Array<{ currency: MrrCurrency; usd: Decimal }> }>;
 }
+
+// The balance a rig day needs before we try to rent it: its expected cost (the ceiling
+// without the overfill allowance, which is what our wallet sends MRR for it), less a little
+// for the coin's price moving between sending and renting. maxCostUsd still caps the spend.
+export const expectedRentalUsd = (maxCostUsd: Decimal.Value) => new Decimal(maxCostUsd).div(OVERFILL).mul(0.97).toDecimalPlaces(2);
 
 // How often a rig day waiting for money on its way to MRR looks again (not a failure).
 const FUNDS_WAIT_MS = 2 * 60_000;
@@ -225,14 +230,14 @@ async function rentRigDay(d: WorkerDeps, day: RigDay & { coin: Coin }, now: Date
   if (d.rentalCurrency) {
     let pick;
     try {
-      pick = await d.rentalCurrency(dec(day.maxCostUsd));
+      pick = await d.rentalCurrency(expectedRentalUsd(dec(day.maxCostUsd)));
     } catch (e) {
       await holdRigDay(d, day, `MRR balance unavailable: ${(e as Error).message}`, now);
       return false;
     }
     if (!pick.currency) {
       const have = pick.balances.map((b) => `${b.currency} $${b.usd.toFixed(2)}`).join(", ");
-      const reason = `MRR balance too low for this rig (needs up to $${dec(day.maxCostUsd).toFixed(2)}; has ${have})`;
+      const reason = `MRR balance too low for this rig (needs about $${expectedRentalUsd(dec(day.maxCostUsd)).toFixed(2)}; has ${have})`;
       if (await fundsOnTheWay(d, now)) {
         await d.db.rigDay.update({
           where: { id: day.id },

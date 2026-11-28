@@ -195,9 +195,12 @@ describe.skipIf(!url)("worker jobs (integration)", () => {
     expect(day.failureReason).toMatch(/^Waiting for funds to reach MRR/);
     expect(f.rented).toHaveLength(0);
 
-    // ETH covers it now: rented, paying in ETH.
+    // ETH covers it now: rented, paying in ETH. The balance asked for is the expected
+    // cost (what the wallet sends MRR), not the overfill ceiling.
     await db.rigDay.update({ where: { id: day.id }, data: { nextAttemptAt: null } });
-    await rentRigDays({ ...deps(f.p), rentalCurrency: async () => ({ currency: "ETH", balances: [] }) });
+    let asked: Decimal | undefined;
+    await rentRigDays({ ...deps(f.p), rentalCurrency: async (need) => ((asked = need), { currency: "ETH", balances: [] }) });
+    expect(asked!.toFixed(2)).toBe(new Decimal(RIG_DAY_USD).mul(1.1).mul(0.97).toFixed(2));
     expect(f.rented).toHaveLength(1);
     expect(f.rented[0].currency).toBe("ETH");
   });
