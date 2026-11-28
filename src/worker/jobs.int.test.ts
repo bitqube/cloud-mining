@@ -171,6 +171,37 @@ describe.skipIf(!url)("worker jobs (integration)", () => {
     expect((await order(small.id)).slots[0].startsAt).toBeNull();
   });
 
+  it("pays a rental from whichever MRR balance covers it, and waits without failing while funds are on their way", async () => {
+    await setting("provisioning.enabled", "true");
+    const big = await paidOrder(100);
+    const f = fakeProvider();
+    await bookPaidOrders(deps(f.p));
+    const usd = (n: number) => new Decimal(n);
+    const none = async () => ({ currency: null, balances: [{ currency: "BTC" as const, usd: usd(1) }, { currency: "ETH" as const, usd: usd(2) }] });
+
+    // Nothing covers it and nothing is coming: a normal failed attempt.
+    await rentRigDays({ ...deps(f.p), rentalCurrency: none });
+    let day = await db.rigDay.findFirstOrThrow();
+    expect(day.attempts).toBe(1);
+    expect(day.failureReason).toMatch(/balance too low.*BTC \$1\.00, ETH \$2\.00/);
+
+    // A customer's payment is confirmed in our wallet, not yet sent on: wait, no failure.
+    await db.payment.create({ data: { orderId: big.id, method: "BTC", gateway: "wallet", amountUsd: 10, status: "CONFIRMED", confirmedAt: new Date() } });
+    await db.rigDay.update({ where: { id: day.id }, data: { nextAttemptAt: null } });
+    await rentRigDays({ ...deps(f.p), rentalCurrency: none });
+    day = await db.rigDay.findFirstOrThrow();
+    expect(day.status).toBe("OPEN");
+    expect(day.attempts).toBe(1);
+    expect(day.failureReason).toMatch(/^Waiting for funds to reach MRR/);
+    expect(f.rented).toHaveLength(0);
+
+    // ETH covers it now: rented, paying in ETH.
+    await db.rigDay.update({ where: { id: day.id }, data: { nextAttemptAt: null } });
+    await rentRigDays({ ...deps(f.p), rentalCurrency: async () => ({ currency: "ETH", balances: [] }) });
+    expect(f.rented).toHaveLength(1);
+    expect(f.rented[0].currency).toBe("ETH");
+  });
+
   it("waits for more buyers, then rents anyway once the first one has waited long enough", async () => {
     await setting("provisioning.enabled", "true");
     await setting("slots.maxWaitHours", "4");

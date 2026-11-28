@@ -131,6 +131,7 @@ export async function pollNowPayments(db: PrismaClient, api: NowPaymentsApi, log
     where: {
       method: { in: ["BTC", "ETH"] },
       providerRef: { not: null },
+      AND: [{ OR: [{ gateway: null }, { gateway: "nowpayments" }] }],
       OR: [{ status: "PENDING" }, { status: { in: ["EXPIRED", "FAILED"] }, order: { status: "CANCELLED" }, updatedAt: { gte: new Date(now.getTime() - 86_400_000) } }],
       createdAt: { gte: new Date(now.getTime() - 3 * 86_400_000) },
     },

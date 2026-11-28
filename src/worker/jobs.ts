@@ -1,3 +1,4 @@
+import type { MrrCurrency } from "../lib/mrr/client";
 import Decimal from "decimal.js";
 import type { Coin, Order, Prisma, PrismaClient, RentalStatus, RigDay, Slot } from "@prisma/client";
 import { minutesLabel } from "../lib/coin-format";
@@ -25,7 +26,15 @@ export interface WorkerDeps {
   router: ProviderRouter;
   provider: HashrateProvider; // for status polling and pool switches
   log: (msg: string) => void;
+  // Which MRR balance pays a rental of this much (null = none covers it). Without it, the
+  // provider's default currency is used and MRR refuses if the balance is short.
+  rentalCurrency?: (needUsd: Decimal) => Promise<{ currency: MrrCurrency | null; balances: Array<{ currency: MrrCurrency; usd: Decimal }> }>;
 }
+
+// How often a rig day waiting for money on its way to MRR looks again (not a failure).
+const FUNDS_WAIT_MS = 2 * 60_000;
+// Money counts as on its way to MRR for this long after our wallet sends it.
+const FUNDS_IN_FLIGHT_MS = 3 * 3_600_000;
 
 type Tx = Prisma.TransactionClient;
 
@@ -210,6 +219,33 @@ async function holdRigDay(d: WorkerDeps, day: RigDay & { coin: Coin }, reason: s
 
 async function rentRigDay(d: WorkerDeps, day: RigDay & { coin: Coin }, now: Date): Promise<boolean> {
   const { coin } = day;
+  // Pay from whichever MRR balance covers the rig; if none does yet but a customer's
+  // payment is on its way there from our wallet, wait for it without counting a failure.
+  let currency: MrrCurrency | undefined;
+  if (d.rentalCurrency) {
+    let pick;
+    try {
+      pick = await d.rentalCurrency(dec(day.maxCostUsd));
+    } catch (e) {
+      await holdRigDay(d, day, `MRR balance unavailable: ${(e as Error).message}`, now);
+      return false;
+    }
+    if (!pick.currency) {
+      const have = pick.balances.map((b) => `${b.currency} $${b.usd.toFixed(2)}`).join(", ");
+      const reason = `MRR balance too low for this rig (needs up to $${dec(day.maxCostUsd).toFixed(2)}; has ${have})`;
+      if (await fundsOnTheWay(d, now)) {
+        await d.db.rigDay.update({
+          where: { id: day.id },
+          data: { status: "OPEN", lockedUntil: null, failureReason: `Waiting for funds to reach MRR. ${reason}`, nextAttemptAt: new Date(now.getTime() + FUNDS_WAIT_MS) },
+        });
+        d.log(`rig day ${day.id} (${coin.id}) waits for funds on their way to MRR`);
+        return false;
+      }
+      await holdRigDay(d, day, reason, now);
+      return false;
+    }
+    currency = pick.currency;
+  }
   let result;
   try {
     result = await d.router.fulfil({
@@ -221,6 +257,7 @@ async function rentRigDay(d: WorkerDeps, day: RigDay & { coin: Coin }, now: Date
       maxCostUsd: dec(day.maxCostUsd),
       profileId: mrrProfileFor(coin) ?? undefined,
       ports: coinPorts(coin),
+      currency,
     });
   } catch (e) {
     // Nothing was recorded as rented; safe to retry.
@@ -574,6 +611,16 @@ export async function cancelUnpaidOrders(d: WorkerDeps, now = new Date()): Promi
   return stale.length;
 }
 
+// Is a customer's payment on its way to MRR: confirmed in our wallet but not sent on yet,
+// or sent recently? (MRR credits deposits after its own confirmations.)
+async function fundsOnTheWay(d: WorkerDeps, now: Date): Promise<boolean> {
+  const [waiting, sent] = await Promise.all([
+    d.db.payment.count({ where: { gateway: "wallet", status: "CONFIRMED", settledAt: null, confirmedAt: { gt: new Date(now.getTime() - 86_400_000) } } }),
+    d.db.transfer.count({ where: { kind: "MRR", status: { not: "FAILED" }, createdAt: { gt: new Date(now.getTime() - FUNDS_IN_FLIGHT_MS) } } }),
+  ]);
+  return waiting + sent > 0;
+}
+
 // ── MRR balance ──────────────────────────────────────────────────────────────────────
 
 const LOW_BALANCE_SUBJECT = "MRR balance doesn't cover the rigs waiting to be rented";
@@ -594,7 +641,7 @@ export async function checkMrrBalance(d: WorkerDeps, balanceUsd: () => Promise<D
   await queueAdminAlert(
     d.db,
     LOW_BALANCE_SUBJECT,
-    `The MiningRigRentals balance is worth $${have.toFixed(2)}, but rigs customers have ordered may cost up to $${need.toFixed(2)}. Top up the MRR balance in BTC, or those rentals will fail and be retried.`,
+    `The MiningRigRentals balance is worth $${have.toFixed(2)}, but rigs customers have ordered may cost up to $${need.toFixed(2)}. Top up the MRR balance in BTC or ETH, or those rentals will fail and be retried.`,
   );
   d.log(`MRR balance $${have.toFixed(2)} below $${need.toFixed(2)} owed; admins alerted`);
   return 1;

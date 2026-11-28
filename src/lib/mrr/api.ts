@@ -175,6 +175,13 @@ export const mrrApi = (c: MrrClient) => ({
       "/pricing",
     ),
   balance: () => c.get<Balances>("/account/balance"),
+  // Where to send coins to fund the account, per currency.
+  depositAddresses: () =>
+    c.get<{ deposit?: Partial<Record<MrrCurrency, { address?: string }>> }>("/account").then((a) => {
+      const out: Partial<Record<MrrCurrency, string>> = {};
+      for (const [cur, v] of Object.entries(a.deposit ?? {})) if (v?.address) out[cur as MrrCurrency] = v.address;
+      return out;
+    }),
 
   searchRigs: (params: RigSearchParams) => c.get<RigSearchResult>("/rig", { ...params }),
   getRigs: (ids: string[]) => c.get<Rig | Rig[]>(`/rig/${ids.join(";")}`).then(asArray),

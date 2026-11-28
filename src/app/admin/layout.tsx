@@ -10,6 +10,7 @@ const NAV = [
   ["/admin/coins", "Coins"],
   ["/admin/rigs", "Rigs"],
   ["/admin/btq", "BTQ"],
+  ["/admin/wallet", "Wallet"],
   ["/admin/emails", "Emails"],
   ["/admin/settings", "Settings"],
 ];

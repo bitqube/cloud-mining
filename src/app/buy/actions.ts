@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { nowPaymentsFromEnv } from "@/lib/nowpayments/client";
 import { ipnUrl } from "@/lib/nowpayments/service";
 import { createOrderFromQuote, OrderError } from "@/lib/order-service";
-import { mrrBalanceUsd } from "@/lib/providers";
+import { assetUsd, mrrBalanceUsd } from "@/lib/providers";
 import { createQuote, QuoteUnavailableError } from "@/lib/pricing-service";
 import { getRouter } from "@/lib/router-instance";
 
@@ -66,6 +66,7 @@ export async function placeOrderAction(_: BuyState, form: FormData): Promise<Buy
       btqWallet: btqWalletFromEnv(),
       crypto: nowPaymentsFromEnv(),
       ipnUrl: ipnUrl(),
+      walletRate: (c) => assetUsd(c),
       mrrBalanceUsd,
     });
     orderId = order.id;

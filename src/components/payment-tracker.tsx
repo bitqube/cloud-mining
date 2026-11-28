@@ -96,9 +96,9 @@ export function headline(p: Progress): string {
     case "expired":
       return "Payment expired";
     case "confirmed":
-      return "Payment confirmed";
+      return "Payment confirmed · setting up your rig";
     case "renting":
-      return "Starting your rigs";
+      return "Setting up your rig · sit tight";
     case "mining":
       return "Mining started";
   }
@@ -268,8 +268,10 @@ export function PaymentSteps({ p, compact = false }: { p: Progress; compact?: bo
         )}
       </Step>
       <Step state={st(2)} title="Payment confirmed" />
-      <Step state={st(3)} title="Renting your rigs">
-        {(r === 2 || r === 3) && <>Your hashrate is being set up now. We email you the moment it starts mining.</>}
+      <Step state={st(3)} title="Setting up your rig">
+        {(r === 2 || r === 3) && (
+          <>Sit tight: your hashrate is being set up. This usually takes a few minutes, and up to an hour at busy times. We email you the moment it starts mining; you can close this page.</>
+        )}
       </Step>
       <Step state={r >= 4 ? "done" : "todo"} title="Mining" last>
         {r >= 4 && <>Your rigs are mining {p.what.split(" for ")[0]} to your address.</>}

@@ -9,7 +9,12 @@ import { smtpSender } from "../lib/email/mailer";
 import { deliverPendingEmails } from "../lib/email/outbox";
 import { nowPaymentsFromEnv } from "../lib/nowpayments/client";
 import { pollNowPayments } from "../lib/nowpayments/service";
-import { buildMrrProvider, mrrBalanceUsd } from "../lib/providers";
+import { assetUsd, buildMrrProvider, mrrBalanceUsd, rentalCurrencyFor, sharedMrrApi } from "../lib/providers";
+import { chainsFor } from "../lib/wallet/chains";
+import { readMnemonic, safeConfig } from "../lib/wallet/config";
+import { accountXpubs } from "../lib/wallet/keys";
+import { watchWalletPayments } from "../lib/wallet/payments";
+import { settleWalletPayments, type SettleDeps } from "../lib/wallet/settle";
 import { ProviderRouter } from "../lib/providers/router";
 import {
   bookPaidOrders,
@@ -33,7 +38,39 @@ const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
   const provider = buildMrrProvider();
-  const deps: WorkerDeps = { db, router: new ProviderRouter([provider]), provider, log };
+  const deps: WorkerDeps = { db, router: new ProviderRouter([provider]), provider, log, rentalCurrency: rentalCurrencyFor };
+
+  // Our BTC/ETH wallet: watching needs only the public keys; sending on needs the seed
+  // phrase, and only if it is the one those public keys came from.
+  const walletCfg = safeConfig();
+  const chains = walletCfg && (walletCfg.xpub.BTC || walletCfg.xpub.ETH) ? chainsFor(walletCfg.network) : null;
+  let settle: SettleDeps | null = null;
+  let walletNote = chains ? `; wallet on (${walletCfg!.network})` : "; WALLET_*_XPUB not set, own-wallet payments off";
+  if (chains) {
+    let mnemonic: string | null = null;
+    try {
+      mnemonic = readMnemonic();
+    } catch (e) {
+      walletNote += `; ${(e as Error).message}, sending on is off`;
+    }
+    if (mnemonic) {
+      const x = accountXpubs(mnemonic, walletCfg!.network);
+      if ((walletCfg!.xpub.BTC && walletCfg!.xpub.BTC !== x.btc) || (walletCfg!.xpub.ETH && walletCfg!.xpub.ETH !== x.eth)) {
+        walletNote += "; THE SEED PHRASE DOES NOT MATCH WALLET_*_XPUB, sending on is off";
+      } else {
+        settle = {
+          db,
+          chains,
+          cfg: walletCfg!,
+          mnemonic,
+          rateUsd: (c) => assetUsd(c),
+          mrrDeposit: () => sharedMrrApi().depositAddresses(),
+          log,
+        };
+        walletNote += "; sending on ready";
+      }
+    } else if (!walletNote.includes("sending on is off")) walletNote += "; no seed phrase file, sending on is off";
+  }
 
   let stopping = false;
   const stop = () => {
@@ -47,13 +84,19 @@ async function main() {
   const wallet = btqWalletFromEnv();
   const crypto = nowPaymentsFromEnv();
   log(
-    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}${crypto ? "" : "; NOWPAYMENTS_* not set, BTC/ETH payments off"}`,
+    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}${crypto ? "" : "; NOWPAYMENTS_* not set"}${walletNote}`,
   );
+  // For Admin → Wallet, which can't see the worker's files.
+  const status = `${walletNote.replace(/^; /, "") || "wallet off"} (worker started ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC)`;
+  await db.setting.upsert({ where: { key: "wallet.workerStatus" }, create: { key: "wallet.workerStatus", value: status }, update: { value: status } }).catch(() => {});
   for (let tick = 0; !stopping; tick++) {
     const jobs: Array<[string, () => Promise<number>]> = [];
     if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["price", () => refreshBtqPrice(db, log)]);
     // First, so an order paid in BTQ this tick is booked this tick.
     if (wallet) jobs.push(["btq", () => watchBtqPayments(db, wallet, log)]);
+    if (chains && tick % 2 === 0) jobs.push(["wallet", () => watchWalletPayments(db, chains, log)]);
+    // Right after the watcher, so money confirmed this tick heads to MRR straight away.
+    if (settle) jobs.push(["settle", () => settleWalletPayments(settle!)]);
     // NOWPayments tells us by IPN; this catches any that got lost.
     if (crypto && tick % POLL_EVERY_TICKS === 0) jobs.push(["nowpayments", () => pollNowPayments(db, crypto, log)]);
     if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["mrr-balance", () => checkMrrBalance(deps, mrrBalanceUsd)]);

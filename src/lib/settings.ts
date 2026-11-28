@@ -27,6 +27,11 @@ export interface Settings {
   "btq.confirmations": number; // blocks before a BTQ payment counts as paid
   "btq.maxOrderUsd": number; // largest order payable in BTQ (a reversed payment costs at most this)
   "btq.paymentWindowMinutes": number; // how long the customer has to send BTQ
+  "payments.gateway": "wallet" | "nowpayments"; // who takes BTC/ETH: our own wallet (lib/wallet) or NOWPayments
+  "wallet.settle": boolean; // our wallet sends paid money on (MRR share + the rest to the owner); off = it stays put
+  "wallet.btcConfirmations": number; // blocks before a BTC payment to our wallet counts as paid
+  "wallet.ethConfirmations": number; // …an ETH payment
+  "wallet.paymentWindowMinutes": number; // how long a BTC/ETH amount is held for the customer
 }
 
 export type SettingKey = keyof Settings;
@@ -53,6 +58,11 @@ export const DEFAULTS: Settings = {
   "btq.confirmations": 6,
   "btq.maxOrderUsd": 200,
   "btq.paymentWindowMinutes": 60,
+  "payments.gateway": "wallet",
+  "wallet.settle": false,
+  "wallet.btcConfirmations": 2,
+  "wallet.ethConfirmations": 12,
+  "wallet.paymentWindowMinutes": 30,
 };
 
 type Parser<K extends SettingKey> = (raw: string) => Settings[K];
@@ -67,6 +77,13 @@ const bool = (raw: string) => {
   if (raw !== "true" && raw !== "false") throw new Error("must be true or false");
   return raw === "true";
 };
+
+const oneOf =
+  <T extends string>(...values: T[]) =>
+  (raw: string): T => {
+    if (!values.includes(raw as T)) throw new Error(`must be one of ${values.join(", ")}`);
+    return raw as T;
+  };
 
 const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "provisioning.enabled": bool,
@@ -94,6 +111,11 @@ const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "btq.confirmations": num(1, 1000),
   "btq.maxOrderUsd": num(1, 1_000_000),
   "btq.paymentWindowMinutes": num(15, 1440),
+  "payments.gateway": oneOf("wallet", "nowpayments"),
+  "wallet.settle": bool,
+  "wallet.btcConfirmations": num(1, 100),
+  "wallet.ethConfirmations": num(1, 200),
+  "wallet.paymentWindowMinutes": num(10, 240),
 };
 
 export function parseSetting<K extends SettingKey>(key: K, raw: string): Settings[K] {

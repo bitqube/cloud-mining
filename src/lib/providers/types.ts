@@ -20,6 +20,8 @@ export interface QuoteRequest {
   // Only rent rigs whose difficulty suits one of these pool ports (pool.bitqube.org).
   // undefined = the provider's default, null = any rig.
   ports?: PoolPort[] | null;
+  // Pay the rental from this MRR balance (BTC, ETH…); the provider's default otherwise.
+  currency?: import("../mrr/client").MrrCurrency;
 }
 
 export type Quote =

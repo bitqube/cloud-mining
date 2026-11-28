@@ -57,12 +57,12 @@ export class MrrProvider implements HashrateProvider {
     };
   }
 
-  private async searchRigs(algo: string, hours: number): Promise<Rig[]> {
+  private async searchRigs(algo: string, hours: number, currency: MrrCurrency = this.o.currency): Promise<Rig[]> {
     const rigs: Rig[] = [];
     for (let page = 0; page < SEARCH_PAGES; page++) {
       const res = await this.opts.api.searchRigs({
         type: algo,
-        currency: this.o.currency,
+        currency,
         // No islive filter: most KawPOW rigs on MRR are autostart and show 0 H/s until
         // rented (2026-10-18: islive=yes left 1 of 135). RPI is the reliability signal.
         minhours: { max: hours },
@@ -90,13 +90,14 @@ export class MrrProvider implements HashrateProvider {
     ports: PoolPort[] | undefined,
     exclude?: Set<string>,
     overfillPct = this.o.maxOverfillPct,
+    currency: MrrCurrency = this.o.currency,
   ) {
     return selectRigs(
       rigs,
       {
         targetMh,
         hours,
-        currency: this.o.currency,
+        currency,
         minRpi: this.o.minRpi,
         maxOverfillPct: overfillPct,
         maxRigs: this.o.maxRigs,
@@ -134,8 +135,9 @@ export class MrrProvider implements HashrateProvider {
   }
 
   async quote(req: QuoteRequest): Promise<Quote> {
-    const [rigs, rate] = await Promise.all([this.searchRigs(req.algo, req.hours), this.opts.assetUsd(this.o.currency)]);
-    const sel = this.select(rigs, req.hashrateMh, req.hours, this.portsFor(req));
+    const cur = req.currency ?? this.o.currency;
+    const [rigs, rate] = await Promise.all([this.searchRigs(req.algo, req.hours, cur), this.opts.assetUsd(cur)]);
+    const sel = this.select(rigs, req.hashrateMh, req.hours, this.portsFor(req), undefined, undefined, cur);
     if (!sel.ok) return { ok: false, provider: this.id, reason: sel.reason, availableMh: sel.bestMh };
     return {
       ok: true,
@@ -163,7 +165,8 @@ export class MrrProvider implements HashrateProvider {
   async provision(req: ProvisionRequest, quote: Quote & { ok: true }): Promise<ProvisionResult> {
     const { api } = this.opts;
     const errors: string[] = [];
-    const rate = await this.opts.assetUsd(this.o.currency);
+    const cur = req.currency ?? this.o.currency;
+    const rate = await this.opts.assetUsd(cur);
 
     const allocations: Allocation[] = [];
     const tried = new Set<string>();
@@ -183,7 +186,7 @@ export class MrrProvider implements HashrateProvider {
             rig: Number(rig.rigId),
             length: req.hours,
             profile: Number(req.profileId ?? this.opts.baseProfileId),
-            currency: this.o.currency,
+            currency: cur,
             rate: { type: rig.priceUnit, price: rig.pricePerUnitDay.toNumber() },
           });
         } catch (e) {
@@ -212,7 +215,7 @@ export class MrrProvider implements HashrateProvider {
       // replacing a 50 MH rig in a 100 MH order could only use rigs up to ~48 MH.
       const headroom = req.hashrateMh.mul(1 + this.o.maxOverfillPct / 100).sub(req.hashrateMh.sub(shortfall));
       const refillPct = headroom.div(shortfall).sub(1).mul(100).toNumber();
-      const refill = this.select(await this.searchRigs(req.algo, req.hours), shortfall, req.hours, this.portsFor(req), tried, refillPct);
+      const refill = this.select(await this.searchRigs(req.algo, req.hours, cur), shortfall, req.hours, this.portsFor(req), tried, refillPct, cur);
       if (!refill.ok) {
         errors.push(`refill: ${refill.reason}`);
         break;

@@ -1,9 +1,9 @@
 import Decimal from "decimal.js";
-import type { Payment, PrismaClient } from "@prisma/client";
+import type { Payment, PaymentMethod, Prisma, PrismaClient } from "@prisma/client";
 import { queueAdminAlert } from "../email/outbox";
 import { logEvent, markPaid, OrderError } from "../order-service";
 import { getSettings, type Settings } from "../settings";
-import type { BtqWallet } from "./wallet";
+import type { BtqWallet, Received } from "./wallet";
 
 // BTQ payments: each order gets its own address from the node's wallet and the customer
 // sends the quoted amount there. The worker watches those addresses and confirms the BTQ
@@ -99,24 +99,62 @@ async function once(db: PrismaClient, orderId: string, type: string, run: () => 
 const hasEvent = async (db: PrismaClient, orderId: string, types: string[]) =>
   !!(await db.orderEvent.findFirst({ where: { orderId, type: { in: types } }, select: { id: true } }));
 
-// Worker job: compare every watched deposit address with what the node has received.
+// What a deposit watcher needs to know about one coin: where payments are read from, and
+// how to talk about them. BTQ reads the node's wallet; BTC/ETH paid to our own wallet read
+// the public chain (lib/wallet).
+export interface DepositWatch {
+  method: PaymentMethod;
+  unit: string; // "BTQ"
+  minConf: number;
+  // Only these payments (e.g. BTC paid to our wallet, not through NOWPayments).
+  where?: Prisma.PaymentWhereInput;
+  // What arrived at these addresses; addresses with nothing may be left out.
+  received(addresses: string[]): Promise<Map<string, Received>>;
+  receivedBy(address: string, minConf: number): Promise<Decimal>;
+  // Re-check confirmed payments for reversal (not for coins whose deposits we sweep).
+  checkReversal: boolean;
+  refundHint: string; // "refund it from the node's wallet"
+}
+
+// Worker job: BTQ payments, read from the node's wallet.
 export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log: (m: string) => void, now = new Date()): Promise<number> {
   const settings = await getSettings(db);
-  const minConf = settings["btq.confirmations"];
+  return watchDeposits(
+    db,
+    {
+      method: "BTQ",
+      unit: "BTQ",
+      minConf: settings["btq.confirmations"],
+      received: () => wallet.listReceived(),
+      receivedBy: (a, c) => wallet.receivedBy(a, c),
+      checkReversal: true,
+      refundHint: "refund it from the node's wallet",
+    },
+    log,
+    now,
+  );
+}
+
+// Worker job: compare every watched deposit address with what it has received.
+export async function watchDeposits(db: PrismaClient, w: DepositWatch, log: (m: string) => void, now = new Date()): Promise<number> {
+  const minConf = w.minConf;
+  const unit = w.unit;
+  const tag = unit.toLowerCase();
   const watched = await db.payment.findMany({
     where: {
-      method: "BTQ",
+      method: w.method,
       providerRef: { not: null },
+      ...w.where,
       OR: [
         { status: { in: ["PENDING", "EXPIRED"] }, createdAt: { gt: new Date(now.getTime() - WATCH_DAYS * 86_400_000) } },
-        { status: "CONFIRMED", confirmedAt: { gt: new Date(now.getTime() - REVERSAL_WATCH_MS) } },
+        ...(w.checkReversal ? [{ status: "CONFIRMED" as const, confirmedAt: { gt: new Date(now.getTime() - REVERSAL_WATCH_MS) } }] : []),
       ],
     },
     include: { order: { select: { id: true, status: true } } },
   });
   if (!watched.length) return 0;
 
-  const received = await wallet.listReceived();
+  const received = await w.received(watched.map((p) => p.providerRef!));
   let changed = 0;
   for (const p of watched) {
     const r = received.get(p.providerRef!);
@@ -124,22 +162,22 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
 
     if (p.status === "CONFIRMED") {
       // Still there with at least one confirmation? Otherwise it was reversed.
-      const still = r ? await wallet.receivedBy(p.providerRef!, 1) : new Decimal(0);
+      const still = r ? await w.receivedBy(p.providerRef!, 1) : new Decimal(0);
       if (!isPaidInFull(still, p.amountAsset!)) {
         await once(db, p.orderId, "payment.reversed", async () => {
           await logEvent(
             db,
             p.orderId,
             "payment.reversed",
-            `Confirmed BTQ payment no longer on chain: ${still} of ${p.amountAsset} BTQ remains`,
+            `Confirmed ${unit} payment no longer on chain: ${still} of ${p.amountAsset} ${unit} remains`,
           );
           await queueAdminAlert(
             db,
-            `BTQ payment for order ${ref} was reversed`,
-            `The deposit address ${p.providerRef} now holds ${still} BTQ with 1+ confirmations, but ${p.amountAsset} BTQ had confirmed and the order was marked paid. This looks like a chain reorganisation or double spend. Check the order and stop its rentals if needed.`,
+            `${unit} payment for order ${ref} was reversed`,
+            `The deposit address ${p.providerRef} now holds ${still} ${unit} with 1+ confirmations, but ${p.amountAsset} ${unit} had confirmed and the order was marked paid. This looks like a chain reorganisation or double spend. Check the order and stop its rentals if needed.`,
             p.orderId,
           );
-          log(`btq: order ${ref} payment reversed`);
+          log(`${tag}: order ${ref} payment reversed`);
         });
       }
       continue;
@@ -147,7 +185,7 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
 
     if (!r || r.amount.lte(0)) continue;
     const before = p.receivedAsset ?? new Decimal(0);
-    changed += await recordProgress(db, p, r.amount, r.confirmations, r.txids, now);
+    changed += await recordProgress(db, p, unit, r.amount, r.confirmations, r.txids, now);
     const seenAt = p.seenAt ?? now;
     const due = p.amountAsset!;
     const windowClosed = !!p.expiresAt && now > p.expiresAt;
@@ -156,11 +194,11 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
     // automatically, because the locked price may no longer cover the hashrate.
     if (p.status === "EXPIRED" || p.order.status !== "PENDING_PAYMENT" || (p.expiresAt && seenAt > p.expiresAt)) {
       await once(db, p.orderId, "payment.late", async () => {
-        await logEvent(db, p.orderId, "payment.late", `${r.amount} BTQ received after the payment window`);
+        await logEvent(db, p.orderId, "payment.late", `${r.amount} ${unit} received after the payment window`);
         await queueAdminAlert(
           db,
-          `Late BTQ payment for order ${ref}`,
-          `${r.amount} BTQ (of ${due} due) arrived at ${p.providerRef} after the payment window closed (order is ${p.order.status}). It was not accepted automatically. Accept it from the order page, or refund it from the node's wallet.`,
+          `Late ${unit} payment for order ${ref}`,
+          `${r.amount} ${unit} (of ${due} due) arrived at ${p.providerRef} after the payment window closed (order is ${p.order.status}). It was not accepted automatically. Accept it from the order page, or ${w.refundHint}.`,
           p.orderId,
         );
       });
@@ -175,11 +213,11 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
       (!isPaidInFull(before, due) || (await hasEvent(db, p.orderId, ["payment.underpaid", "payment.completedLate"])))
     ) {
       await once(db, p.orderId, "payment.completedLate", async () => {
-        await logEvent(db, p.orderId, "payment.completedLate", `${r.amount} of ${due} BTQ received, completed after the payment window`);
+        await logEvent(db, p.orderId, "payment.completedLate", `${r.amount} of ${due} ${unit} received, completed after the payment window`);
         await queueAdminAlert(
           db,
-          `BTQ payment for order ${ref} completed late`,
-          `${r.amount} BTQ (of ${due} due) has now arrived at ${p.providerRef}, but only part of it came before the payment window closed. It was not accepted automatically. Accept it from the order page, or refund it from the node's wallet.`,
+          `${unit} payment for order ${ref} completed late`,
+          `${r.amount} ${unit} (of ${due} due) has now arrived at ${p.providerRef}, but only part of it came before the payment window closed. It was not accepted automatically. Accept it from the order page, or ${w.refundHint}.`,
           p.orderId,
         );
       });
@@ -189,11 +227,11 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
     if (!isPaidInFull(r.amount, due)) {
       if (windowClosed) {
         await once(db, p.orderId, "payment.underpaid", async () => {
-          await logEvent(db, p.orderId, "payment.underpaid", `Underpaid: ${r.amount} of ${due} BTQ received`);
+          await logEvent(db, p.orderId, "payment.underpaid", `Underpaid: ${r.amount} of ${due} ${unit} received`);
           await queueAdminAlert(
             db,
-            `BTQ underpayment on order ${ref}`,
-            `Only ${r.amount} of ${due} BTQ arrived at ${p.providerRef} before the payment window closed. The order was not provisioned. Contact the customer: accept it from the order page, or refund from the node's wallet.`,
+            `${unit} underpayment on order ${ref}`,
+            `Only ${r.amount} of ${due} ${unit} arrived at ${p.providerRef} before the payment window closed. The order was not provisioned. Contact the customer: accept it from the order page, or ${w.refundHint}.`,
             p.orderId,
           );
         });
@@ -201,23 +239,23 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
       continue;
     }
 
-    const confirmed = r.confirmations >= minConf ? r.amount : await wallet.receivedBy(p.providerRef!, minConf);
+    const confirmed = r.confirmations >= minConf ? r.amount : await w.receivedBy(p.providerRef!, minConf);
     if (!isPaidInFull(confirmed, due)) continue;
     let orderPaid: boolean;
     try {
-      orderPaid = await markPaid(db, p.orderId, { method: "BTQ", providerRef: p.providerRef!, txid: r.txids.join(",") });
+      orderPaid = await markPaid(db, p.orderId, { method: w.method, providerRef: p.providerRef!, txid: r.txids.join(",") });
     } catch (e) {
       if (e instanceof OrderError) continue; // another worker got there first
       throw e;
     }
-    log(`btq: order ${ref} ${orderPaid ? "paid" : "BTQ part paid"} (${r.amount} BTQ, ${r.confirmations} conf)`);
+    log(`${tag}: order ${ref} ${orderPaid ? "paid" : `${unit} part paid`} (${r.amount} ${unit}, ${r.confirmations} conf)`);
     changed++;
     if (r.amount.gt(new Decimal(due).mul(new Decimal(1).plus(UNDERPAY_TOLERANCE)))) {
-      await logEvent(db, p.orderId, "payment.overpaid", `Overpaid: ${r.amount} BTQ received, ${due} due`);
+      await logEvent(db, p.orderId, "payment.overpaid", `Overpaid: ${r.amount} ${unit} received, ${due} due`);
       await queueAdminAlert(
         db,
-        `BTQ overpayment on order ${ref}`,
-        `${r.amount} BTQ arrived for ${due} BTQ due. The order was provisioned; refund the difference if the customer asks.`,
+        `${unit} overpayment on order ${ref}`,
+        `${r.amount} ${unit} arrived for ${due} ${unit} due. The order was provisioned; refund the difference if the customer asks.`,
         p.orderId,
       );
     }
@@ -230,15 +268,16 @@ export async function watchBtqPayments(db: PrismaClient, wallet: BtqWallet, log:
 async function recordProgress(
   db: PrismaClient,
   p: Payment,
+  unit: string,
   amount: Decimal,
   confirmations: number,
   txids: string[],
   now: Date,
 ): Promise<number> {
-  const txid = txids.join(",");
+  const txid = txids.length ? txids.join(",") : p.txid;
   if (p.receivedAsset?.equals(amount) && p.confirmations === confirmations && p.txid === txid) return 0;
   await db.payment.update({ where: { id: p.id }, data: { receivedAsset: amount, confirmations, txid, seenAt: p.seenAt ?? now } });
-  if (!p.seenAt) await logEvent(db, p.orderId, "payment.seen", `${amount} BTQ received, waiting for confirmations`);
+  if (!p.seenAt) await logEvent(db, p.orderId, "payment.seen", `${amount} ${unit} received, waiting for confirmations`);
   p.seenAt ??= now;
   return 1;
 }

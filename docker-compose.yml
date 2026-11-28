@@ -38,6 +38,10 @@ services:
   worker:
     <<: *app
     command: ["node", "--import", "tsx", "src/worker/index.ts"]
+    # The BTC/ETH wallet's seed phrase (scripts/wallet-init.ts), for the worker only: the web
+    # app never sees it. Read-only; without the file the worker just doesn't send money on.
+    volumes:
+      - ./secrets:/app/secrets:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
     # Finish the current tick on deploy instead of being killed mid-rental.

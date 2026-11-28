@@ -12,6 +12,9 @@ import { CURRENCY_OF, NowPaymentsError, type NowPayment, type NowPaymentsApi } f
 import { rigBudget } from "./pricing";
 import { claimQuote, QuoteUnavailableError } from "./pricing-service";
 import { getSettings } from "./settings";
+import { walletAccepts } from "./wallet/config";
+import type { Chain } from "./wallet/keys";
+import { newWalletPaymentTerms, WALLET_GATEWAY, WalletUnavailableError, type WalletPaymentTerms } from "./wallet/payments";
 
 // Order lifecycle operations shared by the customer pages, the admin panel and the worker.
 
@@ -36,9 +39,11 @@ export interface OrderInput {
   // Pays the part not covered by BTQ (BTC or ETH at checkout); null when BTQ covers it all.
   method: PaymentMethod | null;
   btqWallet?: BtqWallet | null;
-  // NOWPayments, for BTC and ETH.
+  // NOWPayments, for BTC and ETH when the gateway setting says so (or our wallet can't).
   crypto?: NowPaymentsApi | null;
   ipnUrl?: string;
+  // Our own wallet (lib/wallet): the coin's USD price, to quote the amount.
+  walletRate?: (c: Chain) => Promise<Decimal>;
   // What the MRR account can still spend, in USD; checked when mrr.balanceCheck is on.
   mrrBalanceUsd?: () => Promise<Decimal>;
 }
@@ -144,14 +149,25 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     }
   }
 
-  // BTC/ETH: NOWPayments makes the deposit address and locks the amount for its window.
+  // BTC/ETH: our own wallet gives the order an address of its own and holds the amount for
+  // the payment window; or NOWPayments does both, if that's the gateway in use.
+  let own: WalletPaymentTerms | undefined;
+  const crypto = restUsd.gt(0) && (opts.method === "BTC" || opts.method === "ETH") ? (opts.method as Chain) : null;
+  if (crypto && settings["payments.gateway"] === "wallet" && walletAccepts(crypto) && opts.walletRate) {
+    try {
+      own = await newWalletPaymentTerms(db, crypto, restUsd, { settings, rateUsd: opts.walletRate });
+    } catch (e) {
+      if (e instanceof WalletUnavailableError) throw new OrderError(e.message);
+      throw e;
+    }
+  }
   let np: NowPayment | undefined;
-  if (restUsd.gt(0) && (opts.method === "BTC" || opts.method === "ETH")) {
+  if (crypto && !own) {
     if (!opts.crypto || !opts.ipnUrl) throw new OrderError(`${opts.method} payments are not available right now.`);
     try {
       np = await opts.crypto.createPayment({
         priceUsd: restUsd.toFixed(2),
-        currency: CURRENCY_OF[opts.method],
+        currency: CURRENCY_OF[crypto],
         orderId: id,
         description: `BitQube Cloud order ${id.slice(-8)}`,
         ipnUrl: opts.ipnUrl,
@@ -174,7 +190,19 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
       expiresAt: btq.expiresAt,
     });
   }
-  if (np) {
+  if (own) {
+    payments.push({
+      method: opts.method!,
+      amountUsd: restUsd.toString(),
+      amountAsset: own.amountAsset.toString(),
+      rateUsd: own.rateUsd.toDecimalPlaces(8).toString(),
+      providerRef: own.address,
+      payAddress: own.address,
+      gateway: WALLET_GATEWAY,
+      addressIndex: own.addressIndex,
+      expiresAt: own.expiresAt,
+    });
+  } else if (np) {
     const amount = new Decimal(String(np.pay_amount));
     const until = np.expiration_estimate_date ? new Date(np.expiration_estimate_date) : null;
     payments.push({
@@ -184,6 +212,7 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
       rateUsd: restUsd.div(amount).toDecimalPlaces(8).toString(),
       providerRef: String(np.payment_id),
       payAddress: np.pay_address,
+      gateway: "nowpayments",
       expiresAt: until && !Number.isNaN(until.getTime()) ? until : quote.expiresAt,
     });
   } else if (restUsd.gt(0)) {
@@ -219,11 +248,11 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     await logEvent(tx, order.id, "order.created", `Order placed, paying ${how}`);
     await queueOrderEmail(tx, order.id, "order.placed", {
       ...(btq && { btq: { amount: btq.amountAsset.toFixed(), address: btq.address, until: btq.expiresAt, usd: btqUsd.toFixed(2) } }),
-      ...(np && {
+      ...((np || own) && {
         crypto: {
           currency: opts.method as "BTC" | "ETH",
-          amount: new Decimal(String(np.pay_amount)).toFixed(),
-          address: np.pay_address,
+          amount: own ? own.amountAsset.toFixed() : new Decimal(String(np!.pay_amount)).toFixed(),
+          address: own ? own.address : np!.pay_address,
           until: payments.at(-1)!.expiresAt as Date,
           usd: restUsd.toFixed(2),
         },
@@ -241,7 +270,7 @@ async function noteCapacityFull(db: PrismaClient, have: Decimal, need: Decimal) 
   await queueAdminAlert(
     db,
     subject,
-    `A customer's order was refused because the MiningRigRentals balance ($${have.toFixed(2)}) doesn't cover rigs already owed plus the new order ($${need.toFixed(2)}). Top up the MRR balance in BTC to take orders again.`,
+    `A customer's order was refused because the MiningRigRentals balance ($${have.toFixed(2)}) doesn't cover rigs already owed plus the new order ($${need.toFixed(2)}). Top up the MRR balance in BTC or ETH to take orders again.`,
   );
 }
 

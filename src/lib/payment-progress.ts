@@ -3,7 +3,7 @@ import type { Coin, Order, Payment, PrismaClient } from "@prisma/client";
 import { isPaidInFull } from "./btq/payments";
 import { confirmationsOf } from "./chain";
 import { coinHashrate, shortHashrate } from "./coin-format";
-import { getSettings } from "./settings";
+import { getSettings, type Settings } from "./settings";
 
 // Where a customer's order is between "send your payment" and "mining", for the floating
 // tracker and the order page. Built from what is stored (NOWPayments' updates for BTC and
@@ -55,7 +55,8 @@ export function partState(p: Payment, now = new Date()): PartState {
   const due = dec(p.amountAsset);
   const got = dec(p.receivedAsset);
   const open = !p.expiresAt || p.expiresAt > now;
-  if (p.method === "BTQ") {
+  // BTQ, and BTC/ETH paid to our own wallet: we watch the address ourselves.
+  if (p.method === "BTQ" || p.gateway === "wallet") {
     const inTime = !!p.seenAt && (!p.expiresAt || p.seenAt <= p.expiresAt);
     if (got.gt(0) && !inTime) return "lateArrival";
     if (got.gt(0) && isPaidInFull(got, due)) return "seen";
@@ -87,7 +88,15 @@ export function stageOf(order: Order, parts: PartState[]): Stage | null {
   }
 }
 
-export async function progressOf(order: OrderWith, opts: { now?: Date; btqConfirmations?: number; live?: boolean } = {}): Promise<Progress | null> {
+export interface ProgressOpts {
+  now?: Date;
+  btqConfirmations?: number;
+  // Required for BTC/ETH paid to our own wallet.
+  walletConfirmations?: { BTC: number; ETH: number };
+  live?: boolean;
+}
+
+export async function progressOf(order: OrderWith, opts: ProgressOpts = {}): Promise<Progress | null> {
   const now = opts.now ?? new Date();
   // The current payment per method (an order may have had an earlier, expired one).
   const latest = new Map<Method, Payment>();
@@ -106,8 +115,9 @@ export async function progressOf(order: OrderWith, opts: { now?: Date; btqConfir
       const state = states[i];
       let inBlock = false;
       let confirmations: number | null = null;
+      const ours = method === "BTQ" || p.gateway === "wallet";
       if (state === "seen") {
-        if (method === "BTQ") {
+        if (ours) {
           confirmations = p.confirmations ?? 0;
           inBlock = confirmations > 0;
         } else if (opts.live !== false) {
@@ -122,12 +132,12 @@ export async function progressOf(order: OrderWith, opts: { now?: Date; btqConfir
         state,
         amount: due.toFixed(),
         received: p.receivedAsset ? got.toFixed() : null,
-        remaining: method === "BTQ" && state === "short" && (!p.expiresAt || p.expiresAt > now) ? due.sub(got).toFixed() : null,
+        remaining: ours && state === "short" && (!p.expiresAt || p.expiresAt > now) ? due.sub(got).toFixed() : null,
         address: method === "BTQ" ? p.providerRef : p.payAddress,
         expiresAt: p.expiresAt?.toISOString() ?? null,
         inBlock,
         confirmations,
-        required: method === "BTQ" ? (opts.btqConfirmations ?? null) : null,
+        required: method === "BTQ" ? (opts.btqConfirmations ?? null) : p.gateway === "wallet" ? (opts.walletConfirmations?.[method as "BTC" | "ETH"] ?? null) : null,
       };
     }),
   );
@@ -164,6 +174,11 @@ export async function trackedOrders(db: PrismaClient, userId: string, now = new 
     }),
     getSettings(db),
   ]);
-  const out = await Promise.all(orders.map((o) => progressOf(o, { now, btqConfirmations: settings["btq.confirmations"] })));
+  const out = await Promise.all(orders.map((o) => progressOf(o, { now, ...progressSettings(settings) })));
   return out.filter((x): x is Progress => !!x);
+}
+
+// The confirmation targets progressOf needs, from the settings.
+export function progressSettings(s: Settings): Pick<ProgressOpts, "btqConfirmations" | "walletConfirmations"> {
+  return { btqConfirmations: s["btq.confirmations"], walletConfirmations: { BTC: s["wallet.btcConfirmations"], ETH: s["wallet.ethConfirmations"] } };
 }

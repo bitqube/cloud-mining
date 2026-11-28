@@ -7,7 +7,7 @@ import { dateTime, usd } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { BtqPaymentCard } from "./btq-payment";
 import { LivePaymentSteps } from "@/components/payment-tracker";
-import { progressOf } from "@/lib/payment-progress";
+import { progressOf, progressSettings } from "@/lib/payment-progress";
 import { CryptoPaymentCard } from "./crypto-payment";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +61,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     btq &&
     ((order.status === "PENDING_PAYMENT" && btq.status !== "CONFIRMED") ||
       (order.status === "CANCELLED" && Number(btq.receivedAsset ?? 0) > 0));
-  const minConf = (await getSettings(db))["btq.confirmations"];
+  const settings = await getSettings(db);
+  const minConf = settings["btq.confirmations"];
   // BTC/ETH through NOWPayments: while unpaid, and after a cancel if coins arrived late.
   const crypto = order.payments.findLast((p) => (p.method === "BTC" || p.method === "ETH") && p.payAddress);
   const showCrypto =
@@ -71,7 +72,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const otherPending =
     order.status === "PENDING_PAYMENT" ? live.filter((p) => p.method !== "BTQ" && p.status === "PENDING" && !p.payAddress) : [];
   // Live steps from payment to mining, while the order is on its way.
-  const progress = order.status !== "CANCELLED" ? await progressOf(order, { btqConfirmations: minConf }) : null;
+  const progress = order.status !== "CANCELLED" ? await progressOf(order, progressSettings(settings)) : null;
   const showProgress = !showCrypto && !showBtq && progress && (progress.stage === "confirmed" || progress.stage === "renting");
   const mining = order.slots.find((s) => s.status === "MINING");
   const whole = Number(order.sharePct) >= 100;

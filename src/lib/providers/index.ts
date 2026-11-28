@@ -69,12 +69,28 @@ export function buildRouter(): ProviderRouter {
   return new ProviderRouter([buildMrrProvider()]);
 }
 
-// What the MRR account can spend, in USD: the confirmed balance in the currency rentals
-// are paid in (MRR_CURRENCY), at spot.
-export async function mrrBalanceUsd(): Promise<Decimal> {
-  const currency = (process.env.MRR_CURRENCY ?? "BTC") as MrrCurrency;
+// MRR balances we rent with: BTC (MRR_CURRENCY, the default) and ETH, which our wallet
+// also funds.
+export const RENTAL_CURRENCIES: MrrCurrency[] = [...new Set([(process.env.MRR_CURRENCY ?? "BTC") as MrrCurrency, "BTC", "ETH"] as MrrCurrency[])];
+
+// The confirmed MRR balance per rental currency, in USD at spot.
+export async function mrrBalancesUsd(): Promise<Array<{ currency: MrrCurrency; usd: Decimal }>> {
   const balances = await sharedMrrApi().balance();
-  const confirmed = new Decimal(balances[currency]?.confirmed ?? 0);
-  if (confirmed.lte(0)) return new Decimal(0);
-  return confirmed.mul(await assetUsd(currency));
+  const out: Array<{ currency: MrrCurrency; usd: Decimal }> = [];
+  for (const currency of RENTAL_CURRENCIES) {
+    const confirmed = new Decimal(balances[currency]?.confirmed ?? 0);
+    out.push({ currency, usd: confirmed.lte(0) ? new Decimal(0) : confirmed.mul(await assetUsd(currency)) });
+  }
+  return out;
+}
+
+// What the MRR account can spend, in USD, across the rental currencies.
+export async function mrrBalanceUsd(): Promise<Decimal> {
+  return (await mrrBalancesUsd()).reduce((s, b) => s.add(b.usd), new Decimal(0));
+}
+
+// The currency to pay a rental of `needUsd` with: the first whose balance covers it.
+export async function rentalCurrencyFor(needUsd: Decimal): Promise<{ currency: MrrCurrency | null; balances: Array<{ currency: MrrCurrency; usd: Decimal }> }> {
+  const balances = await mrrBalancesUsd();
+  return { currency: balances.find((b) => b.usd.gte(needUsd))?.currency ?? null, balances };
 }

@@ -43,8 +43,8 @@ enum PaymentMethod {
   STRIPE
   USDT
   BTQ
-  BTC // through NOWPayments
-  ETH // through NOWPayments
+  BTC // our own wallet (gateway "wallet") or NOWPayments
+  ETH // our own wallet (gateway "wallet") or NOWPayments
   MANUAL // confirmed by an admin (bank transfer, test orders, before gateways are live)
 }
 
@@ -349,8 +349,15 @@ model Payment {
   // Amount in the paid asset (USDT, BTQ) at the quoted rate; null for Stripe.
   amountAsset   Decimal?      @db.Decimal(24, 8)
   rateUsd       Decimal?      @db.Decimal(24, 8)
-  providerRef   String?       @unique // Stripe session id, NOWPayments payment id, or BTQ deposit address
-  payAddress    String? // BTC/ETH: the NOWPayments deposit address the customer pays
+  providerRef   String?       @unique // Stripe session id, NOWPayments payment id, or BTQ/BTC/ETH deposit address
+  payAddress    String? // BTC/ETH: the deposit address the customer pays
+  // BTC/ETH: "wallet" = our own HD wallet (lib/wallet), else NOWPayments.
+  gateway       String?
+  // gateway "wallet": the derivation index of payAddress (m/84'/c'/0'/0/i or m/44'/60'/0'/0/i).
+  addressIndex  Int?
+  // gateway "wallet": when the money was sent on (to MRR and the owner); see Transfer.
+  settledAt     DateTime?
+  transfers     Transfer[]
   txid          String? // BTQ: every txid paid to the deposit address, comma-separated
   // BTQ only, updated by the worker from the node: total received at the deposit address
   // (unconfirmed included), confirmations of the newest of those transactions, and when
@@ -365,6 +372,31 @@ model Payment {
   updatedAt     DateTime      @updatedAt
 
   @@index([orderId])
+  @@unique([method, addressIndex])
+}
+
+// Money our wallet sends on from a customer's deposit address: the MRR share to MRR's
+// deposit address, the rest to the owner. The transaction is signed and saved before it
+// is broadcast, so a crash can only lead to re-broadcasting the same transaction.
+model Transfer {
+  id         String    @id @default(cuid())
+  paymentId  String
+  payment    Payment   @relation(fields: [paymentId], references: [id])
+  chain      String // BTC | ETH
+  kind       String // MRR | OWNER
+  toAddress  String
+  amount     Decimal   @db.Decimal(24, 8)
+  amountUsd  Decimal   @db.Decimal(12, 2)
+  txid       String
+  rawTx      String // signed, ready to (re)broadcast
+  // SIGNED → BROADCAST → CONFIRMED, or FAILED (an admin looks at it)
+  status     String    @default("SIGNED")
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
 }
 
 // One MRR rental. A shared rig (RigDay) usually is one, sometimes a few rigs together.
