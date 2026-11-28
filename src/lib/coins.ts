@@ -21,6 +21,9 @@ const ADDRESS: Record<string, { re: RegExp; hint: string }> = {
 };
 const GENERIC = /^[A-Za-z0-9:._-]{20,120}$/;
 
+// pool.bitqube.org's page for one miner address: hashrate, shares, payouts.
+export const poolMinerUrl = (address: string) => `https://pool.bitqube.org/#/miner?address=${encodeURIComponent(address.trim())}`;
+
 export function addressHint(coinId: string): string {
   return coinId === "BTQ" ? "starts with B" : (ADDRESS[coinId]?.hint ?? "your wallet's receiving address");
 }
