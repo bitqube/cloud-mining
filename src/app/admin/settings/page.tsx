@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { Button, Card, Input, Page } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { db } from "@/lib/db";
@@ -62,6 +63,7 @@ const TOGGLES: Array<{ key: SettingKey; label: string; on: string; off: string }
 ];
 
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const settings = await getSettings(db);
   return (

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Decimal from "decimal.js";
 import Link from "next/link";
 import { Alert, Button, Card, Page, Stat, StatusBadge, Table, Td } from "@/components/ui";
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 const REVENUE_STATUSES = ["PAID", "QUEUED", "PROVISIONING", "ACTIVE", "COMPLETED", "PARTIAL"] as const;
 
 export default async function AdminDashboard({ searchParams }: { searchParams: FlashParams }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const [settings, byStatus, money, rigCost, activeDays, waitingDays, needsAction, pendingPool, network, balance] = await Promise.all([
     getSettings(db),

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { Button, Card, Field, Input, Page, Table, Td } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { db } from "@/lib/db";
@@ -9,6 +10,7 @@ import { setGlobalMultiplierAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPricing({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const [settings, history, overrides, admins] = await Promise.all([
     getSettings(db),

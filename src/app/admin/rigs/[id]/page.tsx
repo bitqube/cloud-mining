@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
@@ -16,6 +17,7 @@ export default async function AdminRigDay({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const day = await db.rigDay.findUnique({
     where: { id },

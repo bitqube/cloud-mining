@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { Button, Card, Field, Input, Page, SubmitButton, Table, Td } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { minutesLabel, planMinutes } from "@/lib/coin-format";
@@ -7,6 +8,7 @@ import { savePackageAction, togglePackageAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPackages({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const plans = await db.plan.findMany({ orderBy: [{ sortOrder: "asc" }, { sharePct: "asc" }] });
   return (

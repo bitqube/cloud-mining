@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Decimal from "decimal.js";
 import { Button, Card, Input, Page, Table, Td } from "@/components/ui";
 import { Flash } from "@/components/flash";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const KYC_LABEL = { NONE: "Not verified", PENDING: "In progress", REVIEW: "In review", APPROVED: "Verified", DECLINED: "Declined" } as const;
 
 export default async function AdminUsers({ searchParams }: { searchParams: Promise<{ q?: string; ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const q = sp.q?.trim().toLowerCase();
   const [settings, users] = await Promise.all([

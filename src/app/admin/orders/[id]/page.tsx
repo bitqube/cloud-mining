@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button, Card, Field, Input, Page, Select, StatusBadge, Table, Td } from "@/components/ui";
@@ -17,6 +18,7 @@ export default async function AdminOrder({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const order = await db.order.findUnique({
     where: { id },

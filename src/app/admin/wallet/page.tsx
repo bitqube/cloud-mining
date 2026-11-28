@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { Flash } from "@/components/flash";
@@ -19,6 +20,7 @@ const addrUrl = (chain: string, a: string, testnet: boolean) =>
   chain === "BTC" ? `https://mempool.space/${testnet ? "testnet4/" : ""}address/${a}` : `https://${testnet ? "sepolia." : ""}etherscan.io/address/${a}`;
 
 export default async function AdminWallet({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const settings = await getSettings(db);
   const cfg = safeConfig();

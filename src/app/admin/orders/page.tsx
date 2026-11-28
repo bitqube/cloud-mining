@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import { Page, StatusBadge, Table, Td, cx } from "@/components/ui";
@@ -10,6 +11,7 @@ export const dynamic = "force-dynamic";
 const STATUSES: OrderStatus[] = ["PENDING_PAYMENT", "PAID", "QUEUED", "PROVISIONING", "ACTIVE", "COMPLETED", "PARTIAL", "FAILED", "REFUNDED", "CANCELLED"];
 
 export default async function AdminOrders({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const status = STATUSES.find((s) => s === sp.status);
   const where: Prisma.OrderWhereInput = {

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Flash } from "@/components/flash";
 import { Page, SubmitButton, Table, Td } from "@/components/ui";
@@ -9,6 +10,7 @@ import { toggleCoinAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function AdminCoins({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const coins = await db.coin.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] });
   return (

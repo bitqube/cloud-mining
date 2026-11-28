@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
 import { Alert, Button, Card, Field, Input, Page } from "@/components/ui";
@@ -15,6 +16,7 @@ export default async function AdminCoin({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ok?: string; error?: string; at?: string }>;
 }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const coin = await db.coin.findUnique({ where: { id } });
   if (!coin) notFound();

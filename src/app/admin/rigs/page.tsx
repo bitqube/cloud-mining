@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import type { RigDayStatus } from "@prisma/client";
 import { Flash } from "@/components/flash";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const STATUSES: RigDayStatus[] = ["OPEN", "RENTING", "ACTIVE", "ENDED", "FAILED"];
 
 export default async function AdminRigs({ searchParams }: { searchParams: Promise<{ status?: string; ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const status = STATUSES.find((s) => s === sp.status);
   const [days, settings] = await Promise.all([

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import Link from "next/link";
 import { Flash } from "@/components/flash";
 import { Alert, Button, Card, Input, Page, Stat, Table, Td } from "@/components/ui";
@@ -48,6 +49,7 @@ const EDITABLE: Array<{ key: SettingKey; label: string; hint: string; step?: str
 ];
 
 export default async function AdminBtq({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  await requireAdmin(); // every page checks: the layout's check does not protect a page's own data
   const sp = await searchParams;
   const wallet = btqWalletFromEnv();
   const [settings, rateRow, feed, payments, node] = await Promise.all([
