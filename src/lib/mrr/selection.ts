@@ -15,12 +15,22 @@ export function toUnit(value: Decimal.Value, from: HashUnit, to: HashUnit): Deci
   return new Decimal(value).mul(new Decimal(1000).pow(UNIT_POWER[from] - UNIT_POWER[to]));
 }
 
-// A stratum port on our pool and the varDiff range it hands out.
+// A stratum port on our pool: the difficulty it starts a connection at and the varDiff
+// range it can move within. varDiff only retargets after shares arrive, so a rig that
+// won't work below its minimum difficulty never sends one on a port that starts too low.
 export interface PoolPort {
   port: number;
   minDiff: number;
   maxDiff: number;
+  startDiff?: number; // defaults to minDiff
 }
+
+// How far (as a factor) a port's starting difficulty may sit outside a rig's optimal
+// window and still be used. Small rigs cope with a low start (varDiff climbs as their
+// shares arrive); big rigs that enforce a minimum difficulty just drop the connection.
+// Rental 5927958 (1.1 GH/s, optimal 1.3-7.7) sat idle on a port starting at 0.05 and
+// mined at once on one starting at 2.
+const MAX_START_GAP = 8;
 
 export interface SelectionCriteria {
   targetMh: Decimal.Value;
@@ -62,15 +72,21 @@ export function hourlyCost(rig: Rig, currency: MrrCurrency): Decimal | undefined
   return new Decimal(p.price).mul(toUnit(adv.hash, adv.type, rig.price.type)).div(24);
 }
 
-// Picks the port whose range best overlaps the rig's optimal difficulty window.
+// Picks the port whose starting difficulty sits closest to the rig's optimal window
+// (inside it is best), among ports whose varDiff range overlaps that window. Ties go to
+// the wider overlap.
 export function portFor(rig: Rig, ports: PoolPort[]): number | undefined {
   const lo = Number(rig.optimal_diff?.min) / HASHES_PER_POOL_DIFF;
   const hi = Number(rig.optimal_diff?.max) / HASHES_PER_POOL_DIFF;
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0) return undefined;
-  let best: { port: number; overlap: number } | undefined;
+  let best: { port: number; gap: number; overlap: number } | undefined;
   for (const p of ports) {
     const overlap = Math.min(hi, p.maxDiff) - Math.max(lo, p.minDiff);
-    if (overlap > 0 && (!best || overlap > best.overlap)) best = { port: p.port, overlap };
+    if (overlap <= 0) continue;
+    const start = p.startDiff ?? p.minDiff;
+    const gap = start < lo ? lo / start : start > hi ? start / hi : 1;
+    if (gap > MAX_START_GAP) continue;
+    if (!best || gap < best.gap || (gap === best.gap && overlap > best.overlap)) best = { port: p.port, gap, overlap };
   }
   return best?.port;
 }

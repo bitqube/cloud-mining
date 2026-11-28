@@ -21,17 +21,18 @@ export async function assetUsd(currency: MrrCurrency): Promise<Decimal> {
   return price;
 }
 
-// POOL_PORTS="10032:0.04:16,10256:1000:9000" — port:minDiff:maxDiff, mirroring the
-// varDiff ranges in the pool's pool_configs/bitqube.json.
+// POOL_PORTS="10008:1:16:2,10032:0.02:16:0.05" — port:minDiff:maxDiff[:startDiff],
+// mirroring each port's varDiff range and "diff" in the pool's pool_configs/bitqube.json.
 export function parsePoolPorts(spec: string): PoolPort[] {
   return spec
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
-      const [port, minDiff, maxDiff] = s.split(":").map(Number);
-      if (![port, minDiff, maxDiff].every(Number.isFinite)) throw new Error(`bad POOL_PORTS entry: ${s}`);
-      return { port, minDiff, maxDiff };
+      const [port, minDiff, maxDiff, startDiff, ...extra] = s.split(":").map(Number);
+      if (extra.length || ![port, minDiff, maxDiff].every(Number.isFinite) || (startDiff !== undefined && !(startDiff > 0)))
+        throw new Error(`bad POOL_PORTS entry: ${s}`);
+      return startDiff === undefined ? { port, minDiff, maxDiff } : { port, minDiff, maxDiff, startDiff };
     });
 }
 

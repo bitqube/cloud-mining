@@ -98,6 +98,31 @@ describe("hourlyCost / portFor", () => {
     expect(portFor(big, ports)).toBeUndefined();
   });
 
+  it("sends a rig to the port whose starting difficulty suits it, not merely an overlapping range", async () => {
+    const { portFor } = await import("./selection");
+    const { parsePoolPorts } = await import("../providers/index");
+    const ports = parsePoolPorts("10008:4.1:16:5,10032:0.02:16:0.05,10128:0.1:4:0.25,10256:1000:9000");
+    // Live rental 5927958: a 1.1 GH/s rig with optimal 5.5G-33G hashes sent no shares on
+    // 10032 (start 0.05 = 0.2G) and mined within minutes once moved to a port starting at 2.
+    const coinRider = rig("196604", 1100, 0, { optimal_diff: { min: "5500000000.000", max: "33000000000.000" } });
+    expect(portFor(coinRider, ports)).toBe(10008);
+    expect(portFor(coinRider, parsePoolPorts("10032:0.02:16:0.05,10008:1:16:2"))).toBe(10008);
+    const small = rig("157289", 205, 0, { optimal_diff: { min: "1025000000.000", max: "6150000000.000" } });
+    expect(portFor(small, ports)).toBe(10128);
+    // Only a port that starts far too low: skipped rather than rented and left idle.
+    expect(portFor(coinRider, parsePoolPorts("10032:0.02:16:0.05"))).toBeUndefined();
+  });
+
+  it("parses POOL_PORTS with and without a starting difficulty", async () => {
+    const { parsePoolPorts } = await import("../providers/index");
+    expect(parsePoolPorts("10032:0.04:16, 10008:1:16:2")).toEqual([
+      { port: 10032, minDiff: 0.04, maxDiff: 16 },
+      { port: 10008, minDiff: 1, maxDiff: 16, startDiff: 2 },
+    ]);
+    expect(() => parsePoolPorts("10008:1:16:0")).toThrow();
+    expect(() => parsePoolPorts("10008:1:16:2:9")).toThrow();
+  });
+
   it("respects a per-currency min_rental_length above minhours", () => {
     const r = rig("a", 100, 0.001);
     r.price.BTC!.min_rental_length = 48;
