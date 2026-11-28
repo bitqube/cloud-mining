@@ -44,7 +44,9 @@ export function parseOwnPool(raw: { host: string; port: string; user: string; pa
   if (!/^[a-z0-9.-]{3,253}$/i.test(host) || !host.includes(".")) return { ok: false, error: "Enter the pool host, e.g. rvn.2miners.com." };
   if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: "Enter the pool's stratum port." };
   if (!user || user.length > 200 || /\s/.test(user)) return { ok: false, error: "Enter your worker name / pool username." };
-  return { ok: true, host, port, user, pass: raw.pass.trim() || "x" };
+  const pass = raw.pass.trim() || "x";
+  if (pass.length > 100 || /[\s\u0000-\u001f]/.test(pass)) return { ok: false, error: "The pool password can be up to 100 characters, without spaces." };
+  return { ok: true, host, port, user, pass };
 }
 
 type OrderPool = { id: string; payoutAddress: string; poolHost: string | null; poolPort: number | null; poolUser: string | null; poolPass: string | null };

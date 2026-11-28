@@ -8,7 +8,7 @@ import { db } from "../lib/db";
 import { smtpSender } from "../lib/email/mailer";
 import { deliverPendingEmails } from "../lib/email/outbox";
 import { assetUsd, buildMrrProvider, rentalCurrencyFor, sharedMrrApi } from "../lib/providers";
-import { chainsFor } from "../lib/wallet/chains";
+import { chainsFor, verifiersFor } from "../lib/wallet/chains";
 import { readMnemonic, safeConfig } from "../lib/wallet/config";
 import { accountXpubs } from "../lib/wallet/keys";
 import { watchWalletPayments } from "../lib/wallet/payments";
@@ -42,8 +42,9 @@ async function main() {
   // phrase, and only if it is the one those public keys came from.
   const walletCfg = safeConfig();
   const chains = walletCfg && (walletCfg.xpub.BTC || walletCfg.xpub.ETH) ? chainsFor(walletCfg.network) : null;
+  const verifiers = chains ? verifiersFor(walletCfg!.network) : {};
   let settle: SettleDeps | null = null;
-  let walletNote = chains ? `; wallet on (${walletCfg!.network})` : "; WALLET_*_XPUB not set, own-wallet payments off";
+  let walletNote = chains ? `; wallet on (${walletCfg!.network}, second source: ${Object.keys(verifiers).join("+") || "none"})` : "; WALLET_*_XPUB not set, own-wallet payments off";
   if (chains) {
     let mnemonic: string | null = null;
     try {
@@ -88,10 +89,14 @@ async function main() {
   await db.setting.upsert({ where: { key: "wallet.workerStatus" }, create: { key: "wallet.workerStatus", value: status }, update: { value: status } }).catch(() => {});
   for (let tick = 0; !stopping; tick++) {
     const jobs: Array<[string, () => Promise<number>]> = [];
-    if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["price", () => refreshBtqPrice(db, log)]);
+    if (tick % PRICE_EVERY_TICKS === 0) {
+      jobs.push(["price", () => refreshBtqPrice(db, log)]);
+      // Housekeeping: rate-limit counters whose window has passed.
+      jobs.push(["throttles", () => db.throttle.deleteMany({ where: { resetAt: { lt: new Date() } } }).then(() => 0)]);
+    }
     // First, so an order paid in BTQ this tick is booked this tick.
     if (wallet) jobs.push(["btq", () => watchBtqPayments(db, wallet, log)]);
-    if (chains && tick % 2 === 0) jobs.push(["wallet", () => watchWalletPayments(db, chains, log)]);
+    if (chains && tick % 2 === 0) jobs.push(["wallet", () => watchWalletPayments(db, chains, log, new Date(), verifiers)]);
     // Right after the watcher, so money confirmed this tick heads to MRR straight away.
     if (settle) jobs.push(["settle", () => settleWalletPayments(settle!)]);
     // The watchdog acts on what the poll just learned.

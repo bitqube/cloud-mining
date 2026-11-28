@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { dateTime, multiplier, usd } from "@/lib/format";
 import { getSettings } from "@/lib/settings";
 import { diditConfig } from "@/lib/kyc/didit";
-import { setKycStatusAction, setSettingAction, setSuspendedAction, setUserMultiplierAction, setUserRoleAction } from "../actions";
+import { resetTwoStepAction, setKycStatusAction, setSettingAction, setSuspendedAction, setUserMultiplierAction, setUserRoleAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +114,16 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                     {u.role === "ADMIN" ? "Admin" : "Customer"}
                   </button>
                 </form>
+                {u.totpEnabledAt ? (
+                  <form action={resetTwoStepAction} className="mt-1">
+                    <input type="hidden" name="userId" value={u.id} />
+                    <button className="text-[11px] text-muted hover:text-text" title="Switch off their two-step login (lost phone)">
+                      2-step on · reset
+                    </button>
+                  </form>
+                ) : (
+                  u.role === "ADMIN" && <div className="mt-1 text-[11px] text-warn">2-step not set up</div>
+                )}
               </Td>
               <Td>
                 <form action={setSuspendedAction}>

@@ -104,7 +104,14 @@ model User {
   kycStatus       KycStatus       @default(NONE)
   kycSessionId    String? // Didit session of the latest attempt
   kycUpdatedAt    DateTime?
+  // The address was confirmed by a link we emailed; needed before pricing or ordering.
+  emailVerifiedAt DateTime?
+  // Two-step login with an authenticator app (lib/totp.ts); required for admins.
+  totpSecret      String? // base32; set when setup starts
+  totpEnabledAt   DateTime? // set once a code from the app was accepted
+  totpLastStep    Int? // the last 30-second step accepted, so a code can't be used twice
   createdAt       DateTime        @default(now())
+  emailVerifications EmailVerification[]
   orders          Order[]
   quotes          Quote[]
   pricingChanges  PricingChange[] @relation("PricingChangeTarget")
@@ -478,6 +485,28 @@ model PasswordReset {
 
 // Outgoing email queue. Pages and jobs insert rows (in the same transaction as the change
 // they announce); the worker sends them over SMTP and retries failures with backoff.
+model EmailVerification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// Rate limits (lib/rate-limit.ts): how many times a key (e.g. "login:ip:1.2.3.4") was hit
+// in its current window.
+model Throttle {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 model Email {
   id        String      @id @default(cuid())
   to        String

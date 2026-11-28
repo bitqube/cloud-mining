@@ -69,6 +69,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <NavLink href="/buy">Buy hashrate</NavLink>
                 <NavLink href="/orders">My orders</NavLink>
                 <NavLink href="/account/saved">Saved details</NavLink>
+                <NavLink href="/account/security">Security</NavLink>
                 {user.role === "ADMIN" && <NavLink href="/admin">Admin</NavLink>}
               </div>
             )}
@@ -99,6 +100,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <NavLink href="/buy">Buy</NavLink>
               <NavLink href="/orders">Orders</NavLink>
               <NavLink href="/account/saved">Saved</NavLink>
+              <NavLink href="/account/security">Security</NavLink>
               {user.role === "ADMIN" && <NavLink href="/admin">Admin</NavLink>}
             </div>
           )}

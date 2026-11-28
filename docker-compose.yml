@@ -24,6 +24,12 @@ services:
 
   web:
     <<: *app
+    # The web app never rents rigs or signs anything: it does not get the worker's MRR key.
+    # (This replaces the shared environment block, so NODE_ENV is repeated.)
+    environment:
+      NODE_ENV: production
+      MRR_WORKER_API_KEY: ""
+      MRR_WORKER_API_SECRET: ""
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

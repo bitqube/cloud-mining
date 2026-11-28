@@ -69,10 +69,57 @@ export async function requireUser(): Promise<User> {
   return user;
 }
 
+// Admin pages and actions. Every page under /admin calls this itself: a check in a layout
+// does not protect the pages below it. Admins must have two-step login switched on.
 export async function requireAdmin(): Promise<User> {
   const user = await requireUser();
   if (user.role !== "ADMIN") redirect("/");
+  if (!user.totpEnabledAt) redirect("/account/security");
   return user;
+}
+
+// A real hash to check against when the email is unknown, so "no such account" takes as
+// long as "wrong password".
+let dummyHash: Promise<string> | undefined;
+export async function verifyPasswordOrDummy(password: string, stored: string | undefined): Promise<boolean> {
+  if (stored) return verifyPassword(password, stored);
+  await verifyPassword(password, await (dummyHash ??= hashPassword("not-a-real-password")));
+  return false;
+}
+
+// Lower-cased address of a sane shape and length, or null. Strict on purpose: the address
+// goes into email headers.
+export function cleanEmail(v: unknown): string | null {
+  const email = String(v ?? "").trim().toLowerCase();
+  return email.length <= 254 && /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email) ? email : null;
+}
+
+// ---- Email verification ----
+
+export const VERIFY_VALID_HOURS = 24;
+const VERIFY_COOLDOWN_MS = 2 * 60_000;
+
+// A raw token for the link in the verification email, or null if one was sent just now.
+export async function createEmailVerification(userId: string): Promise<string | null> {
+  const recent = await db.emailVerification.findFirst({ where: { userId, createdAt: { gt: new Date(Date.now() - VERIFY_COOLDOWN_MS) } } });
+  if (recent) return null;
+  const token = randomBytes(32).toString("base64url");
+  await db.emailVerification.create({
+    data: { userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + VERIFY_VALID_HOURS * 3_600_000) },
+  });
+  return token;
+}
+
+// Marks the address verified. Returns the user id, or null for a bad, used or expired link.
+export async function verifyEmailToken(token: string): Promise<string | null> {
+  if (!token) return null;
+  const v = await db.emailVerification.findUnique({ where: { tokenHash: hashToken(token) } });
+  if (!v || v.usedAt || v.expiresAt <= new Date()) return null;
+  await db.$transaction([
+    db.emailVerification.updateMany({ where: { userId: v.userId, usedAt: null }, data: { usedAt: new Date() } }),
+    db.user.updateMany({ where: { id: v.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } }),
+  ]);
+  return v.userId;
 }
 
 // ---- Password reset ----
@@ -115,4 +162,8 @@ export async function resetPassword(token: string, password: string): Promise<st
     db.session.deleteMany({ where: { userId: reset.userId } }),
   ]);
   return reset.userId;
+}
+
+export async function hasTwoStep(userId: string): Promise<boolean> {
+  return !!(await db.user.findUnique({ where: { id: userId }, select: { totpEnabledAt: true } }))?.totpEnabledAt;
 }

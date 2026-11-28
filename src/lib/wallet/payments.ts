@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { watchDeposits } from "../btq/payments";
 import type { Received } from "../btq/wallet";
 import { getSettings, type Settings } from "../settings";
-import type { Chains } from "./chains";
+import type { Chains, Verifiers } from "./chains";
 import { walletConfig, type WalletConfig } from "./config";
 import { btcAddressAt, ethAddressAt, type Chain } from "./keys";
 
@@ -82,7 +82,13 @@ export async function newWalletPaymentTerms(
 export const confirmationsFor = (chain: Chain, s: Settings) => (chain === "BTC" ? s["wallet.btcConfirmations"] : s["wallet.ethConfirmations"]);
 
 // Worker job: BTC and ETH paid to our wallet, read from the chain.
-export async function watchWalletPayments(db: PrismaClient, chains: Chains, log: (m: string) => void, now = new Date()): Promise<number> {
+export async function watchWalletPayments(
+  db: PrismaClient,
+  chains: Chains,
+  log: (m: string) => void,
+  now = new Date(),
+  verifiers: Verifiers = {},
+): Promise<number> {
   const settings = await getSettings(db);
   let changed = 0;
   for (const chain of ["BTC", "ETH"] as const) {
@@ -109,6 +115,7 @@ export async function watchWalletPayments(db: PrismaClient, chains: Chains, log:
           return out;
         },
         receivedBy: (a, c) => src.receivedBy(a, c),
+        ...(verifiers[chain] ? { crossCheck: (a: string, c: number) => verifiers[chain]!.receivedBy(a, c) } : {}),
         // We sweep these addresses once paid, so a later balance says nothing about reversal;
         // the confirmations required make one very unlikely.
         checkReversal: false,

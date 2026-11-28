@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const TONE = { NONE: "info", PENDING: "warn", REVIEW: "info", APPROVED: "ok", DECLINED: "error" } as const;
 
 // Where customers start identity verification, and where Didit sends them back.
-export default async function KycPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; ok?: string }> }) {
+export default async function KycPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; ok?: string; s?: string }> }) {
   const sp = await searchParams;
   const next = safeNext(sp.next);
   let user = await requireUser();

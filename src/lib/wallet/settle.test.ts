@@ -47,6 +47,16 @@ describe("BTC settlement", () => {
     expect(() => buildBtcSettlement({ network: net, depositAddress: deposit, signer: btcSignerAt(M, 4, net), utxos: [utxo(200_000)], feeRate: 10, mrr: { to: mrr, sats: 1000 }, owner })).toThrow(/does not match/);
   });
 
+  it("waits rather than pay an absurd fee rate or a fee that eats the payment", () => {
+    const args = { network: net, depositAddress: deposit, signer: btcSignerAt(M, 3, net), utxos: [utxo(200_000)], mrr: { to: mrr, sats: 150_000 }, owner };
+    // A fee rate above the ceiling (a glitch or a hostile fee service).
+    expect(() => buildBtcSettlement({ ...args, feeRate: 5000 })).toThrow(/above the 200 sat\/vB limit/);
+    expect(() => buildBtcSettlement({ ...args, feeRate: 0 })).toThrow(/limit/);
+    // Within the rate ceiling, but more than a quarter of a small payment.
+    expect(() => buildBtcSettlement({ ...args, utxos: [utxo(40_000)], mrr: { to: mrr, sats: 20_000 }, feeRate: 150 })).toThrow(/over 25%/);
+    expect(() => buildBtcSettlement({ ...args, feeRate: 150 })).not.toThrow();
+  });
+
   it("ignores unconfirmed coins", () => {
     expect(() =>
       buildBtcSettlement({ network: net, depositAddress: deposit, signer: btcSignerAt(M, 3, net), utxos: [{ ...utxo(200_000), confirmed: false }], feeRate: 10, mrr: { to: mrr, sats: 1000 }, owner }),

@@ -38,6 +38,20 @@ export interface SettleDeps {
 }
 
 const DUST_SATS = 1000;
+// Fee ceilings. Fee levels come from public services; a wrong or hostile answer must not be
+// able to burn a payment in fees. Above these the payment waits (and admins are told) until
+// fees come down. Override with WALLET_MAX_BTC_FEERATE (sat/vB), WALLET_MAX_ETH_GWEI and
+// WALLET_MAX_FEE_PCT.
+const num = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+export const feeLimits = (env: NodeJS.ProcessEnv = process.env) => ({
+  btcSatPerVb: num(env.WALLET_MAX_BTC_FEERATE, 200),
+  ethGwei: num(env.WALLET_MAX_ETH_GWEI, 300),
+  ethTipGwei: 5,
+  sharePct: num(env.WALLET_MAX_FEE_PCT, 25), // of the payment
+});
+const GWEI = 1_000_000_000n;
+// A transfer still not in a block after this long gets an admin alert.
+const TRANSFER_STUCK_MS = 2 * 3_600_000;
 const TRANSFER_RETRY_MS = 30 * 60_000;
 const TRANSFER_GIVE_UP_MS = 12 * 3_600_000;
 const ALERT_EVERY_MS = 6 * 3_600_000;
@@ -82,7 +96,12 @@ export function buildBtcSettlement(p: {
   feeRate: number; // sat/vB
   mrr: { to: string; sats: number };
   owner: string | null;
+  limits?: { btcSatPerVb: number; sharePct: number };
 }): BuiltTx {
+  const limits = p.limits ?? feeLimits();
+  if (!(p.feeRate > 0) || p.feeRate > limits.btcSatPerVb) {
+    throw new SettleError(`network fee rate ${p.feeRate} sat/vB is above the ${limits.btcSatPerVb} sat/vB limit; waiting for fees to come down`);
+  }
   const net = btcNetwork(p.network);
   const own = bitcoin.payments.p2wpkh({ pubkey: p.signer.publicKey, network: net });
   if (own.address !== p.depositAddress) throw new SettleError(`key does not match deposit address ${p.depositAddress}`);
@@ -102,6 +121,9 @@ export function buildBtcSettlement(p: {
     fee = fee1;
   }
   if (mrrSats < DUST_SATS) throw new SettleError(`payment too small to send after fees (${total} sats, fee ${fee})`);
+  if (fee * 100 > total * limits.sharePct) {
+    throw new SettleError(`network fee ${fee} sats would be over ${limits.sharePct}% of the ${total} sats paid; waiting for fees to come down`);
+  }
 
   const psbt = new bitcoin.Psbt({ network: net });
   for (const u of utxos) psbt.addInput({ hash: u.txid, index: u.vout, witnessUtxo: { script: own.output!, value: u.value } });
@@ -250,7 +272,15 @@ async function settleEth(d: SettleDeps, p: Payment & { order: Order }, mrrTo: st
   const owner = d.cfg.ownerPayout.ETH;
   const rate = await d.rateUsd("ETH");
   const mrrUsd = mrrShareUsd(p.order, p, slip);
-  const [balanceWei, fees, nonce] = await Promise.all([eth.balanceWei(account.address), eth.fees(), eth.nonce(account.address)]);
+  const [balanceWei, quoted, nonce] = await Promise.all([eth.balanceWei(account.address), eth.fees(), eth.nonce(account.address)]);
+  const limits = feeLimits();
+  // The tip is ours to choose: never more than a few gwei, whatever the service suggests.
+  const tipCap = BigInt(limits.ethTipGwei) * GWEI;
+  const tip = quoted.maxPriorityFeePerGas < tipCap ? quoted.maxPriorityFeePerGas : tipCap;
+  const fees = { maxFeePerGas: quoted.maxFeePerGas - quoted.maxPriorityFeePerGas + tip, maxPriorityFeePerGas: tip };
+  if (fees.maxFeePerGas <= 0n || fees.maxFeePerGas > BigInt(Math.round(limits.ethGwei)) * GWEI) {
+    throw new SettleError(`network fee ${fees.maxFeePerGas / GWEI} gwei is above the ${limits.ethGwei} gwei limit; waiting for fees to come down`);
+  }
   const pad = (g: bigint) => (g * 12n) / 10n;
   const gasMrr = pad(await eth.estimateGas(account.address, mrrTo, 1n));
   const gasOwner = owner ? pad(await eth.estimateGas(account.address, owner, 1n)) : 0n;
@@ -262,6 +292,10 @@ async function settleEth(d: SettleDeps, p: Payment & { order: Order }, mrrTo: st
     maxFeePerGas: fees.maxFeePerGas,
     owner: !!owner,
   });
+  const gasCost = (gasMrr + (plan.ownerWei > 0n ? gasOwner : 0n)) * fees.maxFeePerGas;
+  if (gasCost * 100n > balanceWei * BigInt(Math.round(limits.sharePct))) {
+    throw new SettleError(`network fees (${formatEther(gasCost)} ETH) would be over ${limits.sharePct}% of the ${formatEther(balanceWei)} ETH paid; waiting for fees to come down`);
+  }
 
   const sign = async (to: string, value: bigint, gas: bigint, n: number) => {
     const raw = await account.signTransaction({
@@ -348,6 +382,14 @@ async function trackTransfers(d: SettleDeps, now: Date): Promise<number> {
     if (confs !== null && confs >= 1) {
       await d.db.transfer.update({ where: { id: t.id }, data: { status: "CONFIRMED", error: null } });
       changed++;
+    } else if (confs === 0 && age > TRANSFER_STUCK_MS) {
+      // Sent and known to the network, but not in a block: usually fees rose after signing.
+      await alertOnce(
+        d.db,
+        `Wallet transfer ${t.txid.slice(0, 12)}… is stuck unconfirmed`,
+        `${t.amount} ${t.chain} to ${t.kind} (${t.toAddress}) was sent ${Math.round(age / 3_600_000)} hours ago and is still waiting for a block, most likely because network fees rose after it was signed. It will confirm when fees fall back; nothing is lost. If it is urgent (a rig is waiting for this money at MRR), check the transaction ${t.txid} on a block explorer.`,
+        now,
+      );
     } else if (confs === null && age > TRANSFER_GIVE_UP_MS) {
       await d.db.transfer.update({ where: { id: t.id }, data: { status: "FAILED", error: "never seen on the network" } });
       await queueAdminAlert(d.db, `Wallet transfer ${t.txid.slice(0, 12)}… never confirmed`, `${t.amount} ${t.chain} to ${t.kind} (${t.toAddress}) was signed ${Math.round(age / 3_600_000)} hours ago but the network has no record of it. The money is still at the deposit address; check Admin → Wallet.`);

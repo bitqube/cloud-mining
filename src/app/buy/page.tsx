@@ -1,5 +1,7 @@
 import Decimal from "decimal.js";
-import { Alert, Page } from "@/components/ui";
+import { Flash } from "@/components/flash";
+import { Alert, Button, Page } from "@/components/ui";
+import { resendVerificationAction } from "../(auth)/actions";
 import { requireUser } from "@/lib/auth";
 import { planMinutes } from "@/lib/coin-format";
 import { db } from "@/lib/db";
@@ -13,9 +15,24 @@ import { BuyForm } from "./buy-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function BuyPage({ searchParams }: { searchParams: Promise<{ coin?: string }> }) {
+export default async function BuyPage({ searchParams }: { searchParams: Promise<{ coin?: string; ok?: string; error?: string; s?: string }> }) {
   const user = await requireUser();
   const sp = await searchParams;
+  // New accounts confirm their email before they can ask for prices or order.
+  if (!user.emailVerifiedAt) {
+    return (
+      <Page title="Confirm your email">
+        <Flash sp={sp} />
+        <Alert tone="info">
+          We sent a confirmation link to {user.email}. Open it to see live prices and place orders. It can take a minute to arrive; check spam
+          too.
+        </Alert>
+        <form action={resendVerificationAction} className="mt-4">
+          <Button variant="secondary">Send the link again</Button>
+        </form>
+      </Page>
+    );
+  }
   const [settings, coins, plans, global] = await Promise.all([
     getSettings(db),
     db.coin.findMany({ where: { enabled: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),

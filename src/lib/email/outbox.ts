@@ -44,6 +44,15 @@ export async function queueAdminAlert(db: Db, subject: string, message: string, 
   }
 }
 
+// Password-reset and email-confirmation links work like passwords until they expire, so the
+// stored copy loses them as soon as the email has gone (or been given up on): the email log
+// and a database backup then can't be used to get into an account.
+const ONE_TIME_LINK = /([?&]token=)[A-Za-z0-9_-]{16,}/g;
+function redacted(e: Pick<Email, "kind" | "text" | "html">) {
+  if (e.kind !== "password.reset" && e.kind !== "email.verify") return {};
+  return { text: e.text.replace(ONE_TIME_LINK, "$1[removed-after-sending]"), html: e.html.replace(ONE_TIME_LINK, "$1[removed-after-sending]") };
+}
+
 // Timestamps are stored as UTC without a time zone, hence now() AT TIME ZONE 'UTC'.
 async function claim(db: PrismaClient, limit: number, id?: string): Promise<Email[]> {
   return db.$queryRaw<Email[]>`
@@ -59,7 +68,7 @@ async function claim(db: PrismaClient, limit: number, id?: string): Promise<Emai
 async function deliver(db: PrismaClient, send: SendFn, e: Email): Promise<boolean> {
   try {
     await send({ to: e.to, subject: e.subject, text: e.text, html: e.html });
-    await db.email.update({ where: { id: e.id }, data: { status: "SENT", sentAt: new Date(), attempts: e.attempts + 1, lastError: null } });
+    await db.email.update({ where: { id: e.id }, data: { status: "SENT", sentAt: new Date(), attempts: e.attempts + 1, lastError: null, ...redacted(e) } });
     return true;
   } catch (err) {
     const attempts = e.attempts + 1;
@@ -70,6 +79,7 @@ async function deliver(db: PrismaClient, send: SendFn, e: Email): Promise<boolea
         attempts,
         lastError: (err as Error).message.slice(0, 500),
         status: giveUp ? "FAILED" : "PENDING",
+        ...(giveUp ? redacted(e) : {}),
         sendAfter: new Date(Date.now() + (BACKOFF_MIN[attempts - 1] ?? 0) * 60_000),
       },
     });
@@ -83,6 +93,8 @@ export async function deliverPendingEmails(db: PrismaClient, send: SendFn | null
     where: { status: "PENDING", createdAt: { lt: new Date(Date.now() - MAX_AGE_MS) } },
     data: { status: "FAILED", lastError: "not sent within 24 hours; dropped" },
   });
+  // Dropped one-time links are of no use to anyone but an intruder.
+  await db.$executeRaw`UPDATE "Email" SET "text" = '[dropped]', "html" = '[dropped]' WHERE status = 'FAILED' AND kind IN ('password.reset', 'email.verify') AND "html" LIKE '%token=%' AND "html" NOT LIKE '%removed-after-sending%'`;
   if (expired.count) log(`email: dropped ${expired.count} stale message(s)`);
   if (!send) return 0; // SMTP not configured: leave everything queued
 

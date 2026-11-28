@@ -196,4 +196,21 @@ export function chainsFor(network: WalletNetwork): Chains {
   return { BTC: btcChain(network), ETH: ethChain(network) };
 }
 
+// A second, independent service per coin (a different operator from the first). A payment
+// counts as paid only when both agree, so one wrong or compromised service can't make an
+// unpaid order look paid. WALLET_BTC_API_2 / WALLET_ETH_RPC_2 override them; "off" disables.
+// Testnet has none unless set.
+export type Verifiers = Partial<Record<Chain, DepositSource>>;
+
+export function verifiersFor(network: WalletNetwork, env: NodeJS.ProcessEnv = process.env): Verifiers {
+  const pick = (v: string | undefined, mainnetDefault: string) => {
+    const set = v?.trim();
+    if (set?.toLowerCase() === "off") return null;
+    return set || (network === "mainnet" ? mainnetDefault : null);
+  };
+  const btc = pick(env.WALLET_BTC_API_2, "https://blockstream.info/api");
+  const eth = pick(env.WALLET_ETH_RPC_2, "https://eth.drpc.org");
+  return { ...(btc ? { BTC: btcChain(network, btc) } : {}), ...(eth ? { ETH: ethChain(network, eth) } : {}) };
+}
+
 export type { Chain };

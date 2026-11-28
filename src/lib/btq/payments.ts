@@ -57,6 +57,9 @@ export function btqShareFor(wallet: BtqWallet | null, settings: Settings, priceU
 // "bitqube:ADDR?amount=X", which the BitQube wallet understands (also as a QR code).
 export const paymentUri = (address: string, amount: Decimal.Value) => `bitqube:${address}?amount=${new Decimal(amount).toFixed()}`;
 
+// How long the two chain services may disagree about a payment before admins are told.
+const CROSS_CHECK_ALERT_MS = 45 * 60_000;
+
 export interface BtqPaymentTerms {
   address: string;
   amountAsset: Decimal;
@@ -111,6 +114,9 @@ export interface DepositWatch {
   // What arrived at these addresses; addresses with nothing may be left out.
   received(addresses: string[]): Promise<Map<string, Received>>;
   receivedBy(address: string, minConf: number): Promise<Decimal>;
+  // A second, independent look at what an address received with minConf confirmations. When
+  // set, a payment is accepted only once this agrees it is paid in full.
+  crossCheck?(address: string, minConf: number): Promise<Decimal>;
   // Re-check confirmed payments for reversal (not for coins whose deposits we sweep).
   checkReversal: boolean;
   refundHint: string; // "refund it from the node's wallet"
@@ -241,6 +247,29 @@ export async function watchDeposits(db: PrismaClient, w: DepositWatch, log: (m: 
 
     const confirmed = r.confirmations >= minConf ? r.amount : await w.receivedBy(p.providerRef!, minConf);
     if (!isPaidInFull(confirmed, due)) continue;
+    if (w.crossCheck) {
+      let second: Decimal | null = null;
+      try {
+        second = await w.crossCheck(p.providerRef!, minConf);
+      } catch (e) {
+        log(`${tag}: order ${ref}: second source unavailable (${(e as Error).message}); not accepted yet`);
+      }
+      if (!second || !isPaidInFull(second, due)) {
+        // Normally a block's delay. If it lasts, the two services disagree: a person decides.
+        if (now.getTime() - seenAt.getTime() > CROSS_CHECK_ALERT_MS) {
+          await once(db, p.orderId, "payment.unverified", async () => {
+            await logEvent(db, p.orderId, "payment.unverified", `${unit} payment not confirmed by the second source`);
+            await queueAdminAlert(
+              db,
+              `${unit} payment for order ${ref} is not confirmed by the second source`,
+              `One chain service reports ${confirmed} ${unit} confirmed at ${p.providerRef} (${due} due), but the second, independent one reports ${second ?? "nothing (unreachable)"}. The order was NOT marked paid. Check the address on a block explorer: if the money is really there, mark the order paid from its page; if not, one of the services is wrong or compromised.`,
+              p.orderId,
+            );
+          });
+        }
+        continue;
+      }
+    }
     let orderPaid: boolean;
     try {
       orderPaid = await markPaid(db, p.orderId, { method: w.method, providerRef: p.providerRef!, txid: r.txids.join(",") });

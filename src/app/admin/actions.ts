@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { OrderStatus, Role } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { flashQuery } from "@/lib/flash";
 import { smtpSender } from "@/lib/email/mailer";
 import { retryEmail } from "@/lib/email/outbox";
 import { testEmail } from "@/lib/email/templates";
@@ -29,8 +30,9 @@ async function run(back: string, fn: (adminId: string, adminEmail: string) => Pr
   }
   revalidatePath("/admin", "layout");
   // `back` may carry its own query (e.g. which card the message belongs to) and a #anchor.
-  const [path, hash] = back.split("#");
-  redirect(`${path}${path.includes("?") ? "&" : "?"}${ok ? "ok" : "error"}=${encodeURIComponent(msg)}${hash ? `#${hash}` : ""}`);
+  // Only back to an admin page of ours, whatever the form says.
+  const [path, hash] = (/^\/admin(\/|\?|#|$)/.test(back) ? back : "/admin").split("#");
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${flashQuery(ok ? "ok" : "error", msg)}${hash ? `#${hash}` : ""}`);
 }
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -296,5 +298,18 @@ export async function approveReplacementAction(form: FormData) {
     if (r.replacedAt) throw new Error("Its time is already booked on a replacement.");
     await db.rental.update({ where: { id }, data: { replaceApproved: true } });
     return `Approved. The worker books the owed time on a new rig on its next tick; MRR rental #${r.externalId} still needs its refund ticket.`;
+  });
+}
+
+// For an admin or customer who lost their authenticator: switches two-step login off and
+// logs them out everywhere. An admin sets it up again at their next login.
+export async function resetTwoStepAction(form: FormData) {
+  await run("/admin/users", async (adminId, adminEmail) => {
+    const userId = str(form, "userId");
+    if (userId === adminId) throw new Error("You can't reset your own two-step login. Ask another admin.");
+    const u = await db.user.update({ where: { id: userId }, data: { totpEnabledAt: null, totpSecret: null, totpLastStep: null } });
+    await db.session.deleteMany({ where: { userId } });
+    console.log(`2fa: ${adminEmail} reset two-step login for ${u.email}`);
+    return `Two-step login reset for ${u.email}; they were logged out.`;
   });
 }

@@ -303,6 +303,23 @@ export function welcomeEmail(user: Pick<User, "name">): Content {
   });
 }
 
+export function verifyEmail(link: string, validHours: number): Content {
+  return render({
+    subject: "Confirm your email for BitQube Cloud Mining",
+    preheader: "One click to confirm this is your email address.",
+    eyebrow: "Confirm your email",
+    tone: "accent",
+    heading: "Confirm your email",
+    blocks: [
+      "Thanks for signing up. Confirm this is your email address and you can see live prices and place orders.",
+      { button: { label: "Confirm my email", url: link } },
+      { note: `The link expires in ${validHours} hours. If you didn't create a BitQube Cloud Mining account, ignore this email.` },
+    ],
+    banner: false,
+    footer: CUSTOMER_FOOTER,
+  });
+}
+
 export function passwordResetEmail(link: string, validMinutes: number): Content {
   return render({
     subject: "Reset your BitQube Cloud Mining password",
@@ -695,6 +712,7 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
   return [
     { key: "welcome", content: welcomeEmail({ name: "Asha" }) },
     { key: "password.reset", content: passwordResetEmail(`${appUrl()}/reset?token=sample`, 60) },
+    { key: "email.verify", content: verifyEmail(`${appUrl()}/verify?token=sample`, 24) },
     {
       key: "order.placed",
       content: orderEmail("order.placed", order, {

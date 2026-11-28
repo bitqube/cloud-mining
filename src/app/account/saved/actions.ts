@@ -3,9 +3,10 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { flashQuery } from "@/lib/flash";
 import { addAddress, addPool, deleteSaved, SavedError } from "@/lib/saved";
 
-const back = (k: "ok" | "error", msg: string): never => redirect(`/account/saved?${k}=${encodeURIComponent(msg)}`);
+const back = (k: "ok" | "error", msg: string): never => redirect(`/account/saved?${flashQuery(k, msg)}`);
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 
 export async function addAddressAction(form: FormData) {
