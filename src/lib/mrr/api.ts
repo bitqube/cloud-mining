@@ -222,6 +222,8 @@ export const mrrApi = (c: MrrClient) => ({
       >(`/rental/${ids.join(";")}/log`)
       .then(asArray),
 
+  rentalMessages: (id: string) => c.get<unknown>(`/rental/${id}/message`),
+
   setRentalPool: async (ids: string[], priority: 0 | 1 | 2 | 3 | 4, t: StratumTarget) =>
     assertAllOk(await c.put<ItemResult | ItemResult[]>(`/rental/${ids.join(";")}/pool/${priority}`, { ...t }), "set rental pool"),
 

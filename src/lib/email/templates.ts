@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import type { Coin, Order, User } from "@prisma/client";
 import { coinHashrate, minutesLabel, shortHashrate } from "../coin-format";
 import { dateTime, usd } from "../format";
+import { poolMinerUrl } from "../coins";
 import { imgSrc } from "./images";
 import type { OutgoingEmail } from "./mailer";
 
@@ -329,7 +330,10 @@ export type OrderEmailKind =
   | "order.completed"
   | "order.partial"
   | "order.cancelled"
-  | "order.refunded";
+  | "order.refunded"
+  | "rig.reconnecting"
+  | "rig.recovered"
+  | "rig.replacing";
 
 export interface OrderEmailExtra {
   reason?: string; // order.cancelled
@@ -339,6 +343,8 @@ export interface OrderEmailExtra {
   // order.placed with a BTC/ETH part: what to send to the order's own address.
   crypto?: { currency: "BTC" | "ETH"; amount: string; address: string; until: Date; usd: string };
   slots?: Array<{ startsAt: Date; endsAt: Date }>; // order.scheduled / order.active
+  owedMinutes?: number; // rig.replacing: the time that moves to the replacement rig
+  waitForCredit?: boolean; // rig.replacing: the replacement is rented once the provider credits the failed rig
 }
 
 export type OrderForEmail = Order & { coin: Pick<Coin, "id" | "name" | "unit" | "unitMh"> };
@@ -375,7 +381,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
   const isBtq = order.coin.id === "BTQ";
   const booked = whole ? "Your rig is rented" : "Your slot is booked";
   const watch = isBtq
-    ? { label: "Watch it on pool.bitqube.org", url: POOL_URL }
+    ? { label: "Watch it on pool.bitqube.org", url: order.poolHost ? POOL_URL : poolMinerUrl(order.payoutAddress) }
     : undefined;
   const base = { footer: CUSTOMER_FOOTER };
 
@@ -522,6 +528,52 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
             note: "Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. Look up your address on the pool to follow your worker and payouts.",
           },
           watch ? { button: view, secondary: watch } : { button: view },
+        ],
+      });
+    case "rig.reconnecting":
+      return render({
+        ...base,
+        subject: `Order ${ref}: we're reconnecting your rig`,
+        preheader: "Your rig stopped sending hashrate. We're reconnecting it now; your time is protected.",
+        eyebrow: "We're on it",
+        tone: "warn",
+        heading: "We're reconnecting your rig",
+        blocks: [
+          `The ${whole ? "rig mining for you" : "shared rig your slot runs on"} isn't delivering hashrate to the pool at the moment. We spotted it automatically and are reconnecting it on different pool settings. Most rigs are back within a few minutes.`,
+          "You don't need to do anything. If it can't be fixed, we move your remaining time to another rig at no extra cost, and we'll email you either way.",
+          { rows },
+          watch ? { button: view, secondary: watch } : { button: view },
+        ],
+      });
+    case "rig.recovered":
+      return render({
+        ...base,
+        subject: `Order ${ref}: your rig is mining again`,
+        preheader: "The connection problem is fixed and your rig is back to mining.",
+        eyebrow: "Back to mining",
+        tone: "ok",
+        heading: "Your rig is mining again",
+        blocks: [
+          `The rig is delivering hashrate again and mining ${coin} for you. Any time it was down is counted when your order finishes; if it falls short, our team will contact you about the difference.`,
+          { rows },
+          watch ? { button: view, secondary: watch } : { button: view },
+        ],
+      });
+    case "rig.replacing":
+      return render({
+        ...base,
+        subject: `Order ${ref}: we're moving you to another rig`,
+        preheader: "The rig stopped delivering and couldn't be reconnected. Your remaining time moves to another rig at no extra cost.",
+        eyebrow: "Replacement on the way",
+        tone: "warn",
+        heading: "We're moving you to another rig",
+        blocks: [
+          `The rig ${whole ? "mining for you" : "your slot was on"} stopped delivering hashrate and couldn't be reconnected, so we've taken it out of service. ${extra.owedMinutes ? `The ${minutesLabel(extra.owedMinutes)} it didn't deliver` : "The time it didn't deliver"} will run on another rig, at no extra cost to you.`,
+          extra.waitForCredit
+            ? "We're arranging the replacement with our hardware provider now. It usually takes a few hours; we'll email you the new mining times as soon as it's rented."
+            : "We'll email you the new mining times as soon as the replacement rig is rented.",
+          { rows },
+          { button: view },
         ],
       });
     case "order.failed":
@@ -696,6 +748,9 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
       }),
     },
     { key: "order.refunded", content: orderEmail("order.refunded", order) },
+    { key: "rig.reconnecting", content: orderEmail("rig.reconnecting", order) },
+    { key: "rig.recovered", content: orderEmail("rig.recovered", order) },
+    { key: "rig.replacing", content: orderEmail("rig.replacing", order, { owedMinutes: 1290, waitForCredit: true }) },
     {
       key: "admin.alert",
       content: adminAlertEmail(

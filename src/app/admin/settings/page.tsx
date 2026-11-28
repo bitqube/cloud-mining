@@ -39,6 +39,26 @@ const EDITABLE: Array<{ key: SettingKey; label: string; hint: string; step?: str
     label: "Shortest slot (minutes)",
     hint: "Orders are split across rig days in pieces no shorter than this. Each piece is one pool switch.",
   },
+  {
+    key: "watchdog.idleMinutes",
+    label: "Watchdog: minutes without hashrate",
+    hint: "A rented rig delivering nothing this long is moved to the next suitable pool port; once every port has had this long, it is given up on and its time moved to another rig.",
+  },
+];
+
+const TOGGLES: Array<{ key: SettingKey; label: string; on: string; off: string }> = [
+  {
+    key: "watchdog.enabled",
+    label: "Rental watchdog",
+    on: "Rigs that deliver nothing are reconnected, then replaced; customers and admins are emailed at each step.",
+    off: "Off: idle rigs are left alone until their rental ends.",
+  },
+  {
+    key: "watchdog.replaceBeforeRefund",
+    label: "Replace failed rigs before MRR refunds",
+    on: "On: the replacement is rented at once, so we pay for both rigs until MRR's refund lands (support ticket, usually hours).",
+    off: "Off: the replacement waits until MRR marks the failed rental refunded, so we never pay twice. Replace now on the rig page overrides it per rig.",
+  },
 ];
 
 export default async function AdminSettings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -62,6 +82,22 @@ export default async function AdminSettings({ searchParams }: { searchParams: Pr
             </form>
           </Card>
         ))}
+        {TOGGLES.map((t) => {
+          const on = Boolean(settings[t.key]);
+          return (
+            <Card key={t.key}>
+              <form action={setSettingAction} className="space-y-2">
+                <input type="hidden" name="key" value={t.key} />
+                <input type="hidden" name="value" value={on ? "false" : "true"} />
+                <div className="text-sm font-medium">
+                  {t.label}: <span className={on ? "text-ok" : "text-warn"}>{on ? "ON" : "OFF"}</span>
+                </div>
+                <Button variant="secondary">{on ? "Turn off" : "Turn on"}</Button>
+                <p className="text-xs text-muted">{on ? t.on : t.off}</p>
+              </form>
+            </Card>
+          );
+        })}
       </div>
     </Page>
   );

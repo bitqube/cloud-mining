@@ -25,6 +25,7 @@ import {
   switchSlots,
   type WorkerDeps,
 } from "./jobs";
+import { replaceFailedRigs, watchRentals } from "./watchdog";
 
 // Slots switch on tick boundaries, so a slot starts at most one tick late.
 const TICK_MS = Number(process.env.WORKER_TICK_MS ?? 30_000);
@@ -93,8 +94,10 @@ async function main() {
     if (chains && tick % 2 === 0) jobs.push(["wallet", () => watchWalletPayments(db, chains, log)]);
     // Right after the watcher, so money confirmed this tick heads to MRR straight away.
     if (settle) jobs.push(["settle", () => settleWalletPayments(settle!)]);
-    if (tick % POLL_EVERY_TICKS === 0) jobs.push(["poll", () => pollActiveRentals(deps)]);
+    // The watchdog acts on what the poll just learned.
+    if (tick % POLL_EVERY_TICKS === 0) jobs.push(["poll", () => pollActiveRentals(deps)], ["watchdog", () => watchRentals(deps)]);
     jobs.push(
+      ["replace", () => replaceFailedRigs(deps)],
       ["book", () => bookPaidOrders(deps)],
       ["rent", () => rentRigDays(deps)],
       ["switch", () => switchSlots(deps)],

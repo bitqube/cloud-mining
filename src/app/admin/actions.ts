@@ -284,3 +284,17 @@ export async function retryRigDayAction(form: FormData) {
     return "Back in the queue.";
   });
 }
+
+// A rental the watchdog gave up on: book its customers' owed time on a new rig now instead
+// of waiting for MRR's refund (we pay for both until the refund lands).
+export async function approveReplacementAction(form: FormData) {
+  const id = str(form, "id");
+  const back = str(form, "back") || "/admin/rigs";
+  await run(back, async () => {
+    const r = await db.rental.findUniqueOrThrow({ where: { id } });
+    if (!r.abandonedAt) throw new Error("This rental hasn't been given up on.");
+    if (r.replacedAt) throw new Error("Its time is already booked on a replacement.");
+    await db.rental.update({ where: { id }, data: { replaceApproved: true } });
+    return `Approved. The worker books the owed time on a new rig on its next tick; MRR rental #${r.externalId} still needs its refund ticket.`;
+  });
+}

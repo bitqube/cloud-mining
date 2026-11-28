@@ -72,23 +72,26 @@ export function hourlyCost(rig: Rig, currency: MrrCurrency): Decimal | undefined
   return new Decimal(p.price).mul(toUnit(adv.hash, adv.type, rig.price.type)).div(24);
 }
 
-// Picks the port whose starting difficulty sits closest to the rig's optimal window
-// (inside it is best), among ports whose varDiff range overlaps that window. Ties go to
-// the wider overlap.
-export function portFor(rig: Rig, ports: PoolPort[]): number | undefined {
+// Ports whose varDiff range overlaps the rig's optimal difficulty window, best first: the
+// starting difficulty closest to the window (inside it is best), then the wider overlap.
+// maxGap drops ports starting more than that factor outside the window.
+export function rankPorts(rig: Pick<Rig, "optimal_diff">, ports: PoolPort[], maxGap = MAX_START_GAP): number[] {
   const lo = Number(rig.optimal_diff?.min) / HASHES_PER_POOL_DIFF;
   const hi = Number(rig.optimal_diff?.max) / HASHES_PER_POOL_DIFF;
-  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0) return undefined;
-  let best: { port: number; gap: number; overlap: number } | undefined;
-  for (const p of ports) {
-    const overlap = Math.min(hi, p.maxDiff) - Math.max(lo, p.minDiff);
-    if (overlap <= 0) continue;
-    const start = p.startDiff ?? p.minDiff;
-    const gap = start < lo ? lo / start : start > hi ? start / hi : 1;
-    if (gap > MAX_START_GAP) continue;
-    if (!best || gap < best.gap || (gap === best.gap && overlap > best.overlap)) best = { port: p.port, gap, overlap };
-  }
-  return best?.port;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= 0) return [];
+  return ports
+    .map((p) => {
+      const start = p.startDiff ?? p.minDiff;
+      return { port: p.port, overlap: Math.min(hi, p.maxDiff) - Math.max(lo, p.minDiff), gap: start < lo ? lo / start : start > hi ? start / hi : 1 };
+    })
+    .filter((p) => p.overlap > 0 && p.gap <= maxGap)
+    .sort((a, b) => a.gap - b.gap || b.overlap - a.overlap)
+    .map((p) => p.port);
+}
+
+// The port a newly rented rig is pointed at.
+export function portFor(rig: Rig, ports: PoolPort[]): number | undefined {
+  return rankPorts(rig, ports)[0];
 }
 
 export function isEligible(rig: Rig, c: SelectionCriteria): boolean {

@@ -30,6 +30,9 @@ export interface Settings {
   "wallet.btcConfirmations": number; // blocks before a BTC payment to our wallet counts as paid
   "wallet.ethConfirmations": number; // …an ETH payment
   "wallet.paymentWindowMinutes": number; // how long a BTC/ETH amount is held for the customer
+  "watchdog.enabled": boolean; // reconnect rented rigs that deliver nothing, then give up on them and owe their time
+  "watchdog.idleMinutes": number; // minutes without hashrate before each step
+  "watchdog.replaceBeforeRefund": boolean; // rent a failed rig's replacement at once (we pay twice until MRR refunds)
 }
 
 export type SettingKey = keyof Settings;
@@ -59,6 +62,9 @@ export const DEFAULTS: Settings = {
   "wallet.btcConfirmations": 2,
   "wallet.ethConfirmations": 12,
   "wallet.paymentWindowMinutes": 30,
+  "watchdog.enabled": true,
+  "watchdog.idleMinutes": 15,
+  "watchdog.replaceBeforeRefund": false,
 };
 
 type Parser<K extends SettingKey> = (raw: string) => Settings[K];
@@ -103,6 +109,9 @@ const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "wallet.btcConfirmations": num(1, 100),
   "wallet.ethConfirmations": num(1, 200),
   "wallet.paymentWindowMinutes": num(10, 240),
+  "watchdog.enabled": bool,
+  "watchdog.idleMinutes": num(5, 120),
+  "watchdog.replaceBeforeRefund": bool,
 };
 
 export function parseSetting<K extends SettingKey>(key: K, raw: string): Settings[K] {

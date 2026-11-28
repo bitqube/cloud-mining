@@ -67,6 +67,7 @@ export interface AllocationStatus {
   externalId: string;
   state: AllocationState;
   averageMh?: Decimal;
+  recentMh?: Decimal; // what the rig is doing now (MRR: the higher of its 5- and 15-minute rates)
   startsAt?: Date;
   endsAt?: Date;
   raw?: unknown;
@@ -78,6 +79,8 @@ export interface HashrateProvider {
   provision(req: ProvisionRequest, quote: Quote & { ok: true }): Promise<ProvisionResult>;
   status(externalIds: string[]): Promise<AllocationStatus[]>;
   setPool(externalIds: string[], pool: StratumTarget): Promise<void>;
+  // Messages the rig's owner left on a rental (optional; for admin alerts).
+  messages?(externalId: string): Promise<string[]>;
   // What is free to rent right now, for the buy page (optional).
   market?(req: Pick<QuoteRequest, "algo" | "ports">): Promise<import("../market").MarketRig[]>;
   basketLimits?(): import("../market").BasketOptions;

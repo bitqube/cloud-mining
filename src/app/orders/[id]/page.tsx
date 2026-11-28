@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { Alert, Card, Page, StatusBadge, cx } from "@/components/ui";
+import { Alert, ButtonLink, Card, Page, StatusBadge, cx } from "@/components/ui";
+import { poolMinerUrl } from "@/lib/coins";
 import { requireUser } from "@/lib/auth";
 import { coinHashrate, minutesLabel, shortHashrate } from "@/lib/coin-format";
 import { db } from "@/lib/db";
@@ -30,6 +31,9 @@ const PUBLIC_EVENTS: Record<string, string> = {
   "rig.rented": "Rig rented, slot times set",
   "slot.started": "Your slot started mining",
   "slot.rebooked": "Missed time rebooked to a later slot",
+  "rig.reconnecting": "Rig stopped delivering hashrate; reconnecting it automatically",
+  "rig.recovered": "Rig delivering hashrate again",
+  "rig.replacing": "Rig taken out of service; your remaining time moves to another rig at no extra cost",
   "order.completed": "Completed",
   "order.partial": "Finished with less rig time than ordered. Support will contact you",
   "order.cancelled": "Cancelled",
@@ -37,6 +41,7 @@ const PUBLIC_EVENTS: Record<string, string> = {
 };
 
 const SLOT_LABEL = { BOOKED: "Booked", MINING: "Mining now", DONE: "Done", MISSED: "Missed, rebooked" } as const;
+const SLOT_OWED = { BOOKED: "Booked", MINING: "Mining now", DONE: "Rig failed, moving", MISSED: "Rig failed, moving" } as const;
 const METHOD_LABEL: Record<string, string> = { STRIPE: "Card", USDT: "USDT", BTQ: "BTQ", BTC: "Bitcoin", ETH: "Ethereum", MANUAL: "Manual" };
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
@@ -75,6 +80,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const progress = order.status !== "CANCELLED" ? await progressOf(order, progressSettings(settings)) : null;
   const showProgress = !showCrypto && !showBtq && progress && (progress.stage === "confirmed" || progress.stage === "renting");
   const mining = order.slots.find((s) => s.status === "MINING");
+  // Watchdog state: a rig being reconnected right now, or time owed on a replacement rig.
+  const owedMinutes = order.slots.reduce((sum, s) => sum + s.owedMinutes, 0);
+  const reconnecting = mining
+    ? await db.rental.count({ where: { rigDayId: mining.rigDayId, issueNotifiedAt: { not: null }, abandonedAt: null } })
+    : 0;
   const whole = Number(order.sharePct) >= 100;
   const events: Record<string, string> = whole ? { ...PUBLIC_EVENTS, ...WHOLE_RIG_EVENTS } : PUBLIC_EVENTS;
 
@@ -82,6 +92,19 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     <Page title={`Order ${order.id.slice(-8)}`} actions={<StatusBadge status={order.status} />}>
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
         <div className="space-y-6">
+          {reconnecting > 0 && (
+            <Alert tone="warn">
+              Your rig stopped delivering hashrate. We spotted it automatically and are reconnecting it now; most rigs are back within a few
+              minutes. If it can&apos;t be fixed, your remaining time moves to another rig at no extra cost. We&apos;ll email you either way.
+            </Alert>
+          )}
+          {owedMinutes > 0 && (
+            <Alert tone="warn">
+              The rig {whole ? "mining for you" : "your slot was on"} stopped delivering and was taken out of service. The{" "}
+              {minutesLabel(owedMinutes)} it didn&apos;t deliver will run on a replacement rig at no extra cost. We&apos;ll email you the new mining
+              times as soon as it&apos;s rented.
+            </Alert>
+          )}
           <Card title="Details">
             <dl className="space-y-3 text-sm">
               <Row label="Coin" value={`${order.coin.name} (${order.coinId})`} />
@@ -109,10 +132,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     <span
                       className={cx(
                         "rounded-full px-2.5 py-0.5 text-xs",
-                        s.status === "MINING" ? "bg-ok/15 text-ok" : s.status === "MISSED" ? "bg-warn/15 text-warn" : "bg-panel-2 text-muted",
+                        s.status === "MINING" ? "bg-ok/15 text-ok" : s.status === "MISSED" || s.owedMinutes > 0 ? "bg-warn/15 text-warn" : "bg-panel-2 text-muted",
                       )}
                     >
-                      {SLOT_LABEL[s.status]}
+                      {(s.owedMinutes > 0 ? SLOT_OWED : SLOT_LABEL)[s.status]}
                     </span>
                   </li>
                 ))}
@@ -169,13 +192,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 {order.poolHost ? (
                   <>Your pool&apos;s dashboard shows shares and payouts{whole ? "" : " during your slots"}.</>
                 ) : order.coinId === "BTQ" ? (
-                  <>
-                    Look up your address on{" "}
-                    <a className="text-accent" href="https://pool.bitqube.org" target="_blank" rel="noreferrer">
-                      pool.bitqube.org
-                    </a>{" "}
-                    to see shares and payouts.
-                  </>
+                  <>Your address&apos;s page on pool.bitqube.org shows its hashrate, shares and payouts.</>
                 ) : (
                   <>
                     Look up your address on <span className="font-mono">{order.coin.poolHost}</span> to see shares and payouts
@@ -183,6 +200,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   </>
                 )}
               </p>
+              {!order.poolHost && order.coinId === "BTQ" && (
+                <ButtonLink href={poolMinerUrl(order.payoutAddress)} target="_blank" rel="noreferrer" variant="secondary" className="mt-3 w-full sm:w-auto">
+                  View my mining on pool.bitqube.org ↗
+                </ButtonLink>
+              )}
             </Card>
           )}
         </div>

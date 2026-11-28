@@ -75,7 +75,7 @@ const dec = (v: { toString(): string } | null | undefined) => new Decimal(v?.toS
 // Books `minutes` of rig time for an order: fills rig days of its coin and rig size that
 // have room (rented ones only after their last slot), then opens new ones. Returns the new
 // slots; those on rented days already have times.
-async function bookMinutes(tx: Tx, order: Order, minutes: number, settings: Settings, now: Date): Promise<Slot[]> {
+export async function bookMinutes(tx: Tx, order: Order, minutes: number, settings: Settings, now: Date): Promise<Slot[]> {
   const budget = rigBudget(order.quotedRigCostUsd.toString(), settings["pricing.slippagePct"]);
   // A whole rig (a 1 GH/s contract): its own rig, rented for all its days in one go, so
   // the customer gets the full hashrate for the days bought rather than several rigs at once.
@@ -355,7 +355,7 @@ export async function flagStuckRenting(d: WorkerDeps, now = new Date()): Promise
 
 // ── Switching ────────────────────────────────────────────────────────────────────────
 
-type DayForSwitch = RigDay & {
+export type DayForSwitch = RigDay & {
   coin: Coin;
   rentals: Array<{ id: string; externalId: string; port: number | null; averageMh: Prisma.Decimal | null; advertisedMh: Prisma.Decimal }>;
   slots: Array<Slot & { order: Order }>;
@@ -376,7 +376,7 @@ async function pointRig(d: WorkerDeps, day: DayForSwitch, target: StratumTarget)
 
 // Closes a slot and returns the minutes it was short: started late (worker or MRR down)
 // or cut off when the rig stopped. Those minutes are booked again.
-async function endSlot(tx: Tx, day: DayForSwitch, slot: Slot, at: Date): Promise<number> {
+export async function endSlot(tx: Tx, day: DayForSwitch, slot: Slot, at: Date): Promise<number> {
   const started = slot.startedAt ?? at;
   const ranMin = Math.max(0, at.getTime() - started.getTime()) / 60_000;
   await tx.slot.update({
@@ -471,7 +471,7 @@ export async function switchSlots(d: WorkerDeps, now = new Date()): Promise<numb
   return switched;
 }
 
-async function alertOnce(db: PrismaClient, orderId: string, type: string, run: () => Promise<void>) {
+export async function alertOnce(db: PrismaClient, orderId: string, type: string, run: () => Promise<void>) {
   if (await db.orderEvent.findFirst({ where: { orderId, type }, select: { id: true } })) return;
   await logEvent(db, orderId, type, "Admins alerted");
   await run();
@@ -499,6 +499,7 @@ export async function pollActiveRentals(d: WorkerDeps): Promise<number> {
         data: {
           status: STATE_TO_STATUS[s.state],
           averageMh: s.averageMh?.toDecimalPlaces(6).toString(),
+          recentMh: s.recentMh?.toDecimalPlaces(6).toString() ?? null,
           startsAt: s.startsAt ?? undefined,
           endsAt: s.endsAt ?? undefined,
           lastPolledAt: new Date(),
@@ -550,7 +551,8 @@ export async function completeFinishedOrders(d: WorkerDeps): Promise<number> {
   const orders = await d.db.order.findMany({ where: { status: { in: ["QUEUED", "ACTIVE"] } }, include: { slots: true } });
   let done = 0;
   for (const o of orders) {
-    if (o.slots.length === 0 || o.slots.some((s) => s.status === "BOOKED" || s.status === "MINING")) continue;
+    // Time owed by a rig that stopped delivering is still to run on its replacement.
+    if (o.slots.length === 0 || o.slots.some((s) => s.status === "BOOKED" || s.status === "MINING" || s.owedMinutes > 0)) continue;
     const delivered = o.slots.reduce((sum, s) => sum.add(dec(s.deliveredMhHours)), new Decimal(0));
     const ordered = dec(o.rigMh).mul(o.slotMinutes).div(60);
     const ratio = ordered.gt(0) ? delivered.div(ordered) : new Decimal(0);

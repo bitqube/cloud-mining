@@ -333,6 +333,9 @@ model Slot {
   startedAt        DateTime? // when the rig was actually pointed at the customer
   endedAt          DateTime?
   deliveredMhHours Decimal?   @db.Decimal(24, 6)
+  // Minutes this slot lost to a rig that stopped delivering; booked onto a replacement rig
+  // once that is cleared (worker/watchdog.ts), then back to 0.
+  owedMinutes      Int        @default(0)
   createdAt        DateTime   @default(now())
 
   @@unique([rigDayId, seq])
@@ -423,6 +426,15 @@ model Rental {
   endsAt       DateTime?
   lastPolledAt DateTime?
   raw          Json? // last GET /rental/{id} payload, for support/debugging
+  recentMh     Decimal?     @db.Decimal(24, 6) // the rig's hashrate over MRR's last 5-15 minutes
+  // Watchdog (worker/watchdog.ts): a rig rented but delivering nothing.
+  idleSince        DateTime? // first poll that saw no hashrate (cleared when it hashes)
+  portsTried       Int[]     @default([]) // pool ports already given up on for this rig
+  lastPortSwitchAt DateTime?
+  issueNotifiedAt  DateTime? // customers were told about a problem not yet over
+  abandonedAt      DateTime? // given up on: its time is owed to customers on a replacement
+  replaceApproved  Boolean   @default(false) // admin: rent the replacement before MRR refunds this
+  replacedAt       DateTime? // the owed time was booked onto another rig
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

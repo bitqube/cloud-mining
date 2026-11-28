@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import type { MrrCurrency } from "../mrr/client";
-import type { MrrApi, Rental, Rig } from "../mrr/api";
+import type { HashValue, MrrApi, Rental, Rig } from "../mrr/api";
 import { hourlyCost, isEligible, selectRigs, toUnit, type PoolPort, type SelectedRig } from "../mrr/selection";
 import type { MarketRig } from "../market";
 import type {
@@ -235,6 +235,22 @@ export class MrrProvider implements HashrateProvider {
   async setPool(externalIds: string[], pool: StratumTarget): Promise<void> {
     await this.opts.api.setRentalPool(externalIds, 0, pool);
   }
+
+  // MRR documents GET /rental/{id}/message but not its shape: take any text it holds.
+  async messages(externalId: string): Promise<string[]> {
+    const out: string[] = [];
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") {
+        const o = v as Record<string, unknown>;
+        const text = o.message ?? o.msg ?? o.text ?? o.body;
+        if (typeof text === "string" && text.trim()) out.push(`${o.time ?? o.date ?? ""} ${o.from ?? o.user ?? o.username ?? ""}: ${text.trim()}`.trim());
+        else Object.values(o).forEach(walk);
+      }
+    };
+    walk(await this.opts.api.rentalMessages(externalId));
+    return out.slice(-10);
+  }
 }
 
 function shortfallOf(target: Decimal, allocations: Allocation[]): Decimal {
@@ -253,10 +269,14 @@ export function rentalStatus(r: Rental): AllocationStatus {
   const endsAt = parseMrrTime(r.end, r.end_unix);
   const ended = r.ended ?? (endsAt ? endsAt.getTime() <= Date.now() : false);
   const avg = r.hashrate?.average;
+  const recent = [r.rig?.hashrate?.last_5min, r.rig?.hashrate?.last_15min]
+    .filter((h): h is HashValue => !!h && Number.isFinite(Number(h.hash)))
+    .map((h) => toUnit(h.hash, h.type, "mh"));
   return {
     externalId: r.id,
     state: r.refunded ? "REFUNDED" : ended ? "ENDED" : "ACTIVE",
     averageMh: avg ? toUnit(avg.hash, avg.type, "mh") : undefined,
+    recentMh: recent.length ? Decimal.max(...recent) : undefined,
     startsAt: parseMrrTime(r.start, r.start_unix),
     endsAt,
     raw: r,

@@ -5,7 +5,7 @@ import { Alert, Button, Card, Page, Table, Td } from "@/components/ui";
 import { coinHashrate, minutesLabel } from "@/lib/coin-format";
 import { db } from "@/lib/db";
 import { dateTime, usd } from "@/lib/format";
-import { forceRentRigDayAction, retryRigDayAction } from "../../actions";
+import { approveReplacementAction, forceRentRigDayAction, retryRigDayAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +28,8 @@ export default async function AdminRigDay({
   if (!day) notFound();
   const unit = { unit: day.coin.unit, unitMh: Number(day.coin.unitMh) };
   const unsold = day.minutes - day.bookedMinutes;
+  const failed = day.rentals.filter((r) => r.abandonedAt && !r.replacedAt);
+  const owed = day.slots.reduce((sum, s) => sum + s.owedMinutes, 0);
 
   return (
     <Page title={`Rig day ${day.id.slice(-8)}`}>
@@ -62,7 +64,21 @@ export default async function AdminRigDay({
                 <Button>Retry</Button>
               </form>
             )}
-            {day.status !== "OPEN" && day.status !== "FAILED" && <p className="text-muted">No actions for this status.</p>}
+            {failed.map((r) => (
+              <form key={r.id} action={approveReplacementAction} className="space-y-2">
+                <input type="hidden" name="id" value={r.id} />
+                <input type="hidden" name="back" value={`/admin/rigs/${day.id}`} />
+                <p className="text-muted">
+                  MRR rental #{r.externalId} delivered nothing and was given up on {dateTime(r.abandonedAt)}. Open a refund ticket on MRR. Its
+                  customers&apos; time ({minutesLabel(owed)}) is booked on a new rig once MRR refunds it, or now if you approve (we pay for both
+                  until the refund lands).
+                </p>
+                <Button variant="danger" disabled={r.replaceApproved}>
+                  {r.replaceApproved ? "Approved: booking on the next tick" : "Replace now"}
+                </Button>
+              </form>
+            ))}
+            {day.status !== "OPEN" && day.status !== "FAILED" && failed.length === 0 && <p className="text-muted">No actions for this status.</p>}
             {day.status === "FAILED" && day.rentals.length > 0 && (
               <Alert tone="warn">This rig day has rentals on MRR. Check them there; cancel or refund customers from their orders.</Alert>
             )}
@@ -84,14 +100,17 @@ export default async function AdminRigDay({
               <Td className="num">{minutesLabel(s.minutes)}</Td>
               <Td className="text-xs">{dateTime(s.startsAt)}</Td>
               <Td className="text-xs">{dateTime(s.endsAt)}</Td>
-              <Td>{s.status}</Td>
+              <Td>
+                {s.status}
+                {s.owedMinutes > 0 && <div className="text-[11px] text-warn">{minutesLabel(s.owedMinutes)} owed</div>}
+              </Td>
             </tr>
           ))}
         </Table>
       </div>
 
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">Rentals on MiningRigRentals</h2>
-      <Table head={["Rental", "Rig", "Advertised", "Average", "Port", "Cost", "Status", "Ends"]} empty="No rentals yet.">
+      <Table head={["Rental", "Rig", "Advertised", "Average", "Now", "Port", "Cost", "Status", "Ends"]} empty="No rentals yet.">
         {day.rentals.map((r) => (
           <tr key={r.id}>
             <Td>
@@ -103,11 +122,23 @@ export default async function AdminRigDay({
             <Td className="num">{coinHashrate(r.advertisedMh, unit)}</Td>
             <Td className="num">{r.averageMh ? coinHashrate(r.averageMh, unit) : "—"}</Td>
             <Td className="num">
+              {r.recentMh ? coinHashrate(r.recentMh, unit) : "—"}
+              {r.idleSince && !r.abandonedAt && <div className="text-[11px] text-warn">idle since {dateTime(r.idleSince)}</div>}
+            </Td>
+            <Td className="num">
               {r.port ?? "—"}
               {r.poolPending && <span className="ml-1 text-warn">(repoint pending)</span>}
+              {r.portsTried.length > 0 && <div className="text-[11px] text-muted">tried {r.portsTried.join(", ")}</div>}
             </Td>
             <Td className="num">{usd(r.costUsd)}</Td>
-            <Td>{r.status}</Td>
+            <Td>
+              {r.status}
+              {r.abandonedAt && (
+                <div className="text-[11px] text-bad">
+                  given up on{r.replacedAt ? `; replaced ${dateTime(r.replacedAt)}` : r.status === "REFUNDED" ? "" : "; awaiting refund"}
+                </div>
+              )}
+            </Td>
             <Td className="text-xs text-muted">{dateTime(r.endsAt)}</Td>
           </tr>
         ))}
