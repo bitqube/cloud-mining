@@ -307,7 +307,7 @@ export async function resetTwoStepAction(form: FormData) {
   await run("/admin/users", async (adminId, adminEmail) => {
     const userId = str(form, "userId");
     if (userId === adminId) throw new Error("You can't reset your own two-step login. Ask another admin.");
-    const u = await db.user.update({ where: { id: userId }, data: { totpEnabledAt: null, totpSecret: null, totpLastStep: null } });
+    const u = await db.user.update({ where: { id: userId }, data: { totpEnabledAt: null, totpSecret: null, totpLastStep: null, loginSecondStep: "EMAIL" } });
     await db.session.deleteMany({ where: { userId } });
     console.log(`2fa: ${adminEmail} reset two-step login for ${u.email}`);
     return `Two-step login reset for ${u.email}; they were logged out.`;

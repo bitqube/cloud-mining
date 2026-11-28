@@ -1,22 +1,29 @@
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Flash, type FlashParams } from "@/components/flash";
 import { db } from "@/lib/db";
 import { maskEmail, OTP_VALID_MINUTES, pendingEmailOtp } from "@/lib/email-otp";
-import { CodeForm } from "./code-form";
+import { CodeStepForm } from "../code-step";
 
 export const dynamic = "force-dynamic";
 
-// The second step of signing up or logging in: the 6-digit code we just emailed.
-export default async function CodePage({ searchParams }: { searchParams: FlashParams }) {
-  const sp = await searchParams;
+// The code step as a page of its own: where a refresh lands while a login is in progress
+// (normally it is a dialog over the login form).
+export default async function CodePage() {
   const pending = await pendingEmailOtp(db, (await cookies()).get("bq_otp")?.value);
   if (!pending) redirect("/login");
+  const signup = pending.purpose === "signup";
   return (
     <div className="w-full max-w-sm">
-      <h1 className="rise mb-6 text-3xl font-semibold">{pending.purpose === "signup" ? "Confirm your email" : "Check your email"}</h1>
-      <Flash sp={sp} />
-      <CodeForm email={maskEmail(pending.user.email)} minutes={OTP_VALID_MINUTES} />
+      <h1 className="rise mb-6 text-3xl font-semibold">{signup ? "Confirm your email" : "One more step"}</h1>
+      <div className="glass edge-glow rise rounded-3xl p-7">
+        <CodeStepForm step={{ email: pending.needEmail ? maskEmail(pending.user.email) : null, totp: pending.needTotp, signup, minutes: OTP_VALID_MINUTES }} />
+      </div>
+      <p className="mt-4 text-center text-sm text-muted">
+        <Link href="/login" className="text-accent">
+          Start again
+        </Link>
+      </p>
     </div>
   );
 }

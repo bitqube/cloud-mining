@@ -78,6 +78,17 @@ export async function requireAdmin(): Promise<User> {
   return user;
 }
 
+// Which codes a login asks for after the password. Everyone gets the emailed code unless
+// they chose otherwise; the authenticator only counts once it is set up. Admins need both.
+export type SecondSteps = { email: boolean; totp: boolean };
+export type SecondStepChoice = "EMAIL" | "TOTP" | "BOTH";
+export function secondSteps(u: Pick<User, "role" | "totpEnabledAt" | "totpSecret" | "loginSecondStep">): SecondSteps {
+  const hasApp = Boolean(u.totpEnabledAt && u.totpSecret);
+  if (!hasApp) return { email: true, totp: false };
+  if (u.role === "ADMIN" || u.loginSecondStep === "BOTH") return { email: true, totp: true };
+  return u.loginSecondStep === "TOTP" ? { email: false, totp: true } : { email: true, totp: false };
+}
+
 // A real hash to check against when the email is unknown, so "no such account" takes as
 // long as "wrong password".
 let dummyHash: Promise<string> | undefined;

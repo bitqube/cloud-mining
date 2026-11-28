@@ -15,13 +15,20 @@ const codeHash = (token: string, code: string) => sha(`${token}:${code}`);
 
 // Starts a challenge: any earlier ones for the user stop working. Returns the token for the
 // browser and the code for the email.
-export async function createEmailOtp(db: PrismaClient, userId: string, purpose: OtpPurpose, now = new Date()): Promise<{ token: string; code: string }> {
+export async function createEmailOtp(
+  db: PrismaClient,
+  userId: string,
+  purpose: OtpPurpose,
+  now = new Date(),
+  // Which codes this login asks for: the emailed one, the authenticator app's, or both.
+  need: { email: boolean; totp: boolean } = { email: true, totp: false },
+): Promise<{ token: string; code: string }> {
   const token = randomBytes(32).toString("base64url");
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.$transaction([
     db.emailOtp.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } }),
     db.emailOtp.create({
-      data: { userId, purpose, tokenHash: sha(token), codeHash: codeHash(token, code), expiresAt: new Date(now.getTime() + OTP_VALID_MINUTES * 60_000) },
+      data: { userId, purpose, needEmail: need.email, needTotp: need.totp, tokenHash: sha(token), codeHash: codeHash(token, code), expiresAt: new Date(now.getTime() + OTP_VALID_MINUTES * 60_000) },
     }),
   ]);
   return { token, code };
@@ -54,6 +61,17 @@ export async function consumeEmailOtp(db: PrismaClient, token: string | undefine
   const claimed = await db.emailOtp.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });
   if (claimed.count === 0) return { ok: false, reason: "expired" };
   return { ok: true, user: row.user, purpose: row.purpose as OtpPurpose };
+}
+
+// A wrong authenticator code uses up one of the challenge's tries too. Returns tries left.
+export async function failEmailOtp(db: PrismaClient, id: string): Promise<number> {
+  const after = await db.emailOtp.update({ where: { id }, data: { attempts: { increment: 1 } } });
+  return Math.max(0, OTP_MAX_ATTEMPTS - after.attempts);
+}
+
+// Ends a challenge that asked for no emailed code. False if it was already used.
+export async function claimEmailOtp(db: PrismaClient, id: string, now = new Date()): Promise<boolean> {
+  return (await db.emailOtp.updateMany({ where: { id, usedAt: null }, data: { usedAt: now } })).count > 0;
 }
 
 // "ra•••@gmail.com", for the page that asks for the code.

@@ -110,6 +110,10 @@ model User {
   totpSecret      String? // base32; set when setup starts
   totpEnabledAt   DateTime? // set once a code from the app was accepted
   totpLastStep    Int? // the last 30-second step accepted, so a code can't be used twice
+  // Which codes a customer's login asks for after the password: EMAIL (default), TOTP (the
+  // authenticator app) or BOTH. TOTP/BOTH only count while the authenticator is set up.
+  // Admins always need both (lib/auth.ts secondSteps).
+  loginSecondStep String          @default("EMAIL")
   createdAt       DateTime        @default(now())
   emailVerifications EmailVerification[]
   emailOtps       EmailOtp[]
@@ -507,6 +511,8 @@ model EmailOtp {
   purpose   String // "signup" | "login"
   tokenHash String    @unique
   codeHash  String
+  needEmail Boolean   @default(true) // the emailed code is asked for
+  needTotp  Boolean   @default(false) // the authenticator code is asked for
   attempts  Int       @default(0)
   expiresAt DateTime
   usedAt    DateTime?

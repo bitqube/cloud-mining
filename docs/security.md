@@ -8,14 +8,15 @@ rely on the check in `admin/layout.tsx`: Next.js renders a page alongside its la
 page without its own check sends its data to logged-out visitors.
 
 ## Logging in
-Every login has a second step: after the password, a 6-digit code is emailed
-(`src/lib/email-otp.ts`); it works once, for 10 minutes, with 5 tries. The session starts
-only when the code comes back in the same browser. New accounts confirm their email the
-same way at signup, before the account opens.
+After the password, the login form opens a dialog asking for a one-time code
+(`src/app/(auth)/code-step.tsx`; `/code` is the same step as a page, for a refresh):
 
-Admins need a third thing as well: a code from an authenticator app (`src/lib/totp.ts`,
-Account → Security). Until it is set up, admin pages send them to the setup page.
-Customers may turn the authenticator on too.
+- **Emailed code** (`src/lib/email-otp.ts`): 6 digits, works once, for 10 minutes, 5 tries.
+  The default for everyone, and how a new account confirms its email at signup.
+- **Authenticator app** (`src/lib/totp.ts`): set up in Account → Security.
+
+Customers choose in Account → Security: emailed code, authenticator app, or both.
+Admins always need both; until their app is set up, admin pages send them to the setup page.
 
 - **Email is down (SMTP):** nobody can log in until it is back; people already logged in
   are not affected (sessions last 30 days). Check Admin → Emails from a logged-in session.

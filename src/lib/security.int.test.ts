@@ -3,7 +3,8 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { watchDeposits } from "./btq/payments";
 import { deliverPendingEmails, queueEmail } from "./email/outbox";
-import { consumeEmailOtp, createEmailOtp, maskEmail, pendingEmailOtp } from "./email-otp";
+import { secondSteps } from "./auth";
+import { claimEmailOtp, consumeEmailOtp, createEmailOtp, failEmailOtp, maskEmail, pendingEmailOtp } from "./email-otp";
 import { loginCodeEmail, passwordResetEmail } from "./email/templates";
 import { allow, blocked, clear, HOUR } from "./rate-limit";
 
@@ -60,6 +61,29 @@ describe.skipIf(!url)("security hardening (integration)", () => {
     const e = await createEmailOtp(db, user.id, "signup", t0);
     expect(await consumeEmailOtp(db, e.token, e.code, new Date(t0.getTime() + 9 * 60_000))).toMatchObject({ ok: true, purpose: "signup" });
     expect(maskEmail("ramesh@example.com")).toBe("ra••••@example.com");
+  });
+
+  it("asks each account for the codes it chose; admins always both", async () => {
+    const base = { totpEnabledAt: new Date(), totpSecret: "JBSWY3DPEHPK3PXP" };
+    const u = (role: "ADMIN" | "CUSTOMER", loginSecondStep: string, app = true) => ({ role, loginSecondStep, ...(app ? base : { totpEnabledAt: null, totpSecret: null }) });
+    expect(secondSteps(u("CUSTOMER", "EMAIL"))).toEqual({ email: true, totp: false });
+    expect(secondSteps(u("CUSTOMER", "TOTP"))).toEqual({ email: false, totp: true });
+    expect(secondSteps(u("CUSTOMER", "BOTH"))).toEqual({ email: true, totp: true });
+    // Chose the app but it isn't set up (or was reset): the emailed code, never nothing.
+    expect(secondSteps(u("CUSTOMER", "TOTP", false))).toEqual({ email: true, totp: false });
+    expect(secondSteps(u("ADMIN", "EMAIL"))).toEqual({ email: true, totp: true });
+    expect(secondSteps(u("ADMIN", "TOTP"))).toEqual({ email: true, totp: true });
+    expect(secondSteps(u("ADMIN", "EMAIL", false))).toEqual({ email: true, totp: false }); // until set up
+
+    // A challenge remembers what it asked for; one without an emailed code is ended by claiming it.
+    const user = await db.user.create({ data: { email: "app@x.io", passwordHash: "x" } });
+    const c = await createEmailOtp(db, user.id, "login", new Date(), { email: false, totp: true });
+    const pending = await pendingEmailOtp(db, c.token);
+    expect(pending).toMatchObject({ needEmail: false, needTotp: true });
+    expect(await failEmailOtp(db, pending!.id)).toBe(4);
+    expect(await claimEmailOtp(db, pending!.id)).toBe(true);
+    expect(await claimEmailOtp(db, pending!.id)).toBe(false);
+    expect(await pendingEmailOtp(db, c.token)).toBeNull();
   });
 
   it("keeps no copy of a login code once its email is sent", async () => {
