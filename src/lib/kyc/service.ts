@@ -1,4 +1,5 @@
 import type { KycStatus, PrismaClient, User } from "@prisma/client";
+import { queueAdminAlert } from "../email/outbox";
 import type { Settings } from "../settings";
 import { createSession, kycStatusFrom, sessionDecision, type DiditConfig } from "./didit";
 
@@ -55,4 +56,29 @@ export async function refreshKyc(db: PrismaClient, c: DiditConfig, user: Pick<Us
   if (!user.kycSessionId || user.kycStatus === "APPROVED") return null;
   const d = await sessionDecision(c, user.kycSessionId);
   return applyDiditStatus(db, { sessionId: user.kycSessionId, userId: d.vendorData ?? user.id, status: d.status });
+}
+
+// Didit refused or couldn't be reached (an empty balance stops checks: its free plan is a
+// small monthly credit). While that lasts no new customer can verify, so none can order:
+// admins are emailed, at most once every few hours.
+const KYC_ALERT_EVERY_MS = 6 * 3_600_000;
+const KYC_ALERT_SUBJECT = "Identity verification is failing: new customers can't order";
+
+export async function alertKycFailure(db: PrismaClient, error: Error, doing: "start" | "result", now = new Date()): Promise<boolean> {
+  const recent = await db.email.findFirst({
+    where: { kind: "admin.alert", subject: { endsWith: KYC_ALERT_SUBJECT }, createdAt: { gte: new Date(now.getTime() - KYC_ALERT_EVERY_MS) } },
+    select: { id: true },
+  });
+  if (recent) return false;
+  await queueAdminAlert(
+    db,
+    KYC_ALERT_SUBJECT,
+    [
+      `Didit ${doing === "start" ? "refused to start an identity check" : "did not return a check's result"}: ${error.message}`,
+      "Customers who are not verified yet see \"We could not reach the verification service\" and cannot place an order until this is fixed.",
+      "Most likely cause: the Didit balance is used up (checks stop at zero unless auto top-up is on). Log in to Didit's console, check the balance and turn on auto top-up; also check that the API key and workflow are still valid.",
+      "Meanwhile you can verify a customer by hand in Admin → Users (Mark verified). This alert repeats at most every 6 hours while the problem lasts.",
+    ].join("\n\n"),
+  );
+  return true;
 }

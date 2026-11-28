@@ -2,8 +2,8 @@ import { Alert, Button, ButtonLink, Card, Page } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { diditConfig } from "@/lib/kyc/didit";
-import { KYC_MESSAGE, refreshKyc, safeNext } from "@/lib/kyc/service";
+import { diditConfig, DiditError } from "@/lib/kyc/didit";
+import { alertKycFailure, KYC_MESSAGE, refreshKyc, safeNext } from "@/lib/kyc/service";
 import { startKycAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,7 @@ export default async function KycPage({ searchParams }: { searchParams: Promise<
       if (await refreshKyc(db, c, user)) user = await db.user.findUniqueOrThrow({ where: { id: user.id } });
     } catch (e) {
       console.error("kyc refresh failed", e);
+      if (e instanceof DiditError) await alertKycFailure(db, e, "result").catch((err) => console.error("kyc alert failed", err));
     }
   }
   const status = user.kycStatus;

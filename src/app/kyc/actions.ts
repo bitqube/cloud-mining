@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { flashQuery } from "@/lib/flash";
 import { appUrl } from "@/lib/email/templates";
 import { diditConfig, DiditError } from "@/lib/kyc/didit";
-import { KycRequiredError, safeNext, startKyc } from "@/lib/kyc/service";
+import { alertKycFailure, KycRequiredError, safeNext, startKyc } from "@/lib/kyc/service";
 
 export async function startKycAction(form: FormData) {
   const user = await requireUser();
@@ -20,6 +20,7 @@ export async function startKycAction(form: FormData) {
   } catch (e) {
     if (!(e instanceof DiditError || e instanceof KycRequiredError)) throw e;
     console.error("kyc start failed", e);
+    if (e instanceof DiditError) await alertKycFailure(db, e, "start").catch((err) => console.error("kyc alert failed", err));
     const msg = e instanceof KycRequiredError ? e.message : "We could not reach the verification service. Please try again in a minute.";
     redirect(`/kyc?next=${encodeURIComponent(next)}&${flashQuery("error", msg)}`);
   }

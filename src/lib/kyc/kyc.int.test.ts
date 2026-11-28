@@ -1,8 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createOrderFromQuote } from "../order-service";
-import type { DiditConfig } from "./didit";
-import { applyDiditStatus, refreshKyc, startKyc } from "./service";
+import { DiditError, type DiditConfig } from "./didit";
+import { alertKycFailure, applyDiditStatus, refreshKyc, startKyc } from "./service";
 
 // Runs against a real Postgres: TEST_DATABASE_URL=postgresql://.../bitqube_test npm run test:int
 const url = process.env.TEST_DATABASE_URL;
@@ -117,5 +117,22 @@ describe.skipIf(!url)("KYC (integration)", () => {
     const u = await newUser();
     await expect(startKyc(db, didit, { ...u, kycStatus: "APPROVED" }, "https://cloud.test/kyc")).rejects.toThrow(/verified/);
     await expect(startKyc(db, didit, { ...u, kycStatus: "REVIEW" }, "https://cloud.test/kyc")).rejects.toThrow(/reviewed/);
+  });
+
+  it("emails admins when Didit refuses checks, at most once every six hours", async () => {
+    process.env.ADMIN_ALERT_EMAIL = "ops@bitqube.test";
+    await db.email.deleteMany({});
+    const err = new DiditError("Didit answered HTTP 402: insufficient balance");
+    const t0 = new Date(); // the alert's own timestamp is the real clock
+    expect(await alertKycFailure(db, err, "start", t0)).toBe(true);
+    expect(await alertKycFailure(db, err, "start", new Date(t0.getTime() + 3_600_000))).toBe(false);
+    expect(await alertKycFailure(db, err, "result", new Date(t0.getTime() + 5 * 3_600_000))).toBe(false);
+    const sent = await db.email.findMany({ where: { kind: "admin.alert" } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toContain("Identity verification is failing");
+    expect(sent[0].text).toContain("HTTP 402: insufficient balance");
+    expect(sent[0].text).toContain("auto top-up");
+    // Still failing after the quiet period: admins are told again.
+    expect(await alertKycFailure(db, err, "start", new Date(t0.getTime() + 7 * 3_600_000))).toBe(true);
   });
 });
