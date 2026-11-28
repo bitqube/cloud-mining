@@ -43,7 +43,7 @@ export default async function AdminOrder({
     (order.status === "PENDING_PAYMENT" || order.status === "CANCELLED");
 
   return (
-    <Page title={`Order ${order.id.slice(-8)}`} actions={<StatusBadge status={order.status} />}>
+    <Page title={`Order ${order.id.slice(-8)}`} actions={<StatusBadge status={order.status} admin />}>
       <Flash sp={sp} />
       <div className="mb-6 grid gap-6 lg:grid-cols-3">
         <Card title="Order">

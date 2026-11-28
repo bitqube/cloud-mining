@@ -104,7 +104,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: F
             {(["PENDING_PAYMENT", "QUEUED", "ACTIVE", "COMPLETED", "PARTIAL", "FAILED"] as const).map((s) => (
               <Link key={s} href={`/admin/orders?status=${s}`} className="rounded-md bg-panel-2 px-2 py-3 hover:ring-1 hover:ring-line">
                 <div className="num text-xl font-semibold">{count(s)}</div>
-                <StatusBadge status={s} />
+                <StatusBadge status={s} admin />
               </Link>
             ))}
           </div>
@@ -134,7 +134,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: F
             <Td className="num">{coinHashrate(o.hashrateMh, { unit: o.coin.unit, unitMh: Number(o.coin.unitMh) })}</Td>
             <Td className="num">{usd(o.priceUsd)}</Td>
             <Td>
-              <StatusBadge status={o.status} />
+              <StatusBadge status={o.status} admin />
             </Td>
             <Td className="max-w-xs truncate text-xs text-muted">{o.status === "PAID" && !on ? "Waiting: provisioning is off" : o.failureReason ?? ""}</Td>
           </tr>

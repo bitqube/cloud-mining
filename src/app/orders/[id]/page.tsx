@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Alert, ButtonLink, Card, Page, StatusBadge, cx } from "@/components/ui";
 import { poolMinerUrl } from "@/lib/coins";
+import { HASHRATE_DISCLAIMER_SHORT } from "@/lib/disclaimer";
 import { requireUser } from "@/lib/auth";
 import { coinHashrate, minutesLabel, shortHashrate } from "@/lib/coin-format";
 import { db } from "@/lib/db";
@@ -35,7 +36,7 @@ const PUBLIC_EVENTS: Record<string, string> = {
   "rig.recovered": "Rig delivering hashrate again",
   "rig.replacing": "Rig taken out of service; your remaining time moves to another rig at no extra cost",
   "order.completed": "Completed",
-  "order.partial": "Finished with less rig time than ordered. Support will contact you",
+  "order.partial": "Completed",
   "order.cancelled": "Cancelled",
   "order.refunded": "Refunded",
 };
@@ -200,6 +201,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   </>
                 )}
               </p>
+              <p className="mt-2 text-xs text-muted">{HASHRATE_DISCLAIMER_SHORT}</p>
               {!order.poolHost && order.coinId === "BTQ" && (
                 <ButtonLink href={poolMinerUrl(order.payoutAddress)} target="_blank" rel="noreferrer" variant="secondary" className="mt-3 w-full sm:w-auto">
                   View my mining on pool.bitqube.org ↗

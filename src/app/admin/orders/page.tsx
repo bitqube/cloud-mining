@@ -50,7 +50,7 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
             <Td className="num">{usd(o.quotedCostUsd)}</Td>
             <Td className="num">{multiplier(o.multiplier)}</Td>
             <Td>
-              <StatusBadge status={o.status} />
+              <StatusBadge status={o.status} admin />
             </Td>
             <Td className="text-xs text-muted">{dateTime(o.createdAt)}</Td>
           </tr>

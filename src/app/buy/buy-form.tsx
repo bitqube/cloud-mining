@@ -1,5 +1,6 @@
 "use client";
 
+import { HashrateDisclaimer } from "@/components/hashrate-disclaimer";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Qube } from "@/components/qube";
@@ -240,10 +241,7 @@ export function BuyForm({
                 payment confirms, usually within minutes. They mine with your address on the pool around the clock for every day you buy, so
                 the pool pays what they find straight to your wallet. We email you when mining starts and when it ends.
               </p>
-              <p className="mt-3">
-                Pay in Bitcoin or Ethereum. Rewards are not guaranteed, and rented hashrate often earns less than it costs. Spend only what
-                you can afford to lose.
-              </p>
+              <p className="mt-3">Pay in Bitcoin or Ethereum.</p>
             </>
           ) : (
             <>
@@ -253,11 +251,11 @@ export function BuyForm({
                 that is your slot: the pool shows about {rig} for you during it, and nothing outside it.
               </p>
               <p className="mt-3">
-                The rig is rented once enough of its day is sold, usually within hours; we email your slot times. Rewards are not
-                guaranteed, and rented hashrate often earns less than it costs. Spend only what you can afford to lose.
+                The rig is rented once enough of its day is sold, usually within hours; we email your slot times.
               </p>
             </>
           )}
+          <HashrateDisclaimer className="mt-4 rounded-xl border border-warn/30 bg-warn/5 p-4 text-xs" />
         </div>
       </section>
 

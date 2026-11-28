@@ -3,6 +3,7 @@ import type { Coin, Order, User } from "@prisma/client";
 import { coinHashrate, minutesLabel, shortHashrate } from "../coin-format";
 import { dateTime, usd } from "../format";
 import { poolMinerUrl } from "../coins";
+import { HASHRATE_DISCLAIMER_SHORT } from "../disclaimer";
 import { imgSrc } from "./images";
 import type { OutgoingEmail } from "./mailer";
 
@@ -328,7 +329,6 @@ export type OrderEmailKind =
   | "order.active"
   | "order.failed"
   | "order.completed"
-  | "order.partial"
   | "order.cancelled"
   | "order.refunded"
   | "rig.reconnecting"
@@ -337,7 +337,6 @@ export type OrderEmailKind =
 
 export interface OrderEmailExtra {
   reason?: string; // order.cancelled
-  deliveredPct?: string; // order.partial
   // order.placed with a BTQ part: what to send where. usd is the BTQ part's dollar value.
   btq?: { amount: string; address: string; until: Date; usd?: string };
   // order.placed with a BTC/ETH part: what to send to the order's own address.
@@ -507,6 +506,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
             : `The shared ${coin} rig is rented. During your slot it mines with your ${order.poolHost ? "pool login" : "address as the worker"}, so the pool pays you directly. Times are in UTC.`,
           { stats },
           { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
+          { note: HASHRATE_DISCLAIMER_SHORT },
           { button: view },
         ],
       });
@@ -525,7 +525,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
           `The rig is mining ${coin} for you right now. The pool pays your ${order.poolHost ? "account" : "address"} directly, so there's nothing to claim.`,
           { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
           {
-            note: "Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. Look up your address on the pool to follow your worker and payouts.",
+            note: `Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. ${HASHRATE_DISCLAIMER_SHORT}`,
           },
           watch ? { button: view, secondary: watch } : { button: view },
         ],
@@ -554,7 +554,8 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         tone: "ok",
         heading: "Your rig is mining again",
         blocks: [
-          `The rig is delivering hashrate again and mining ${coin} for you. Any time it was down is counted when your order finishes; if it falls short, our team will contact you about the difference.`,
+          `The rig is delivering hashrate again and mining ${coin} for you.`,
+          { note: HASHRATE_DISCLAIMER_SHORT },
           { rows },
           watch ? { button: view, secondary: watch } : { button: view },
         ],
@@ -605,22 +606,6 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
           { stats },
           { rows },
           { button: { label: "Buy more hashrate", url: `${appUrl()}/buy` }, secondary: { label: "View this order", url } },
-        ],
-      });
-    case "order.partial":
-      return render({
-        ...base,
-        subject: `Order ${ref} finished below the ordered hashrate`,
-        preheader: "Your contract finished with a shortfall. We'll contact you about a partial refund.",
-        eyebrow: "Finished with a shortfall",
-        tone: "warn",
-        heading: "Your order finished, with a shortfall",
-        blocks: [
-          { steps: 4, tone: "warn" },
-          `Your contract has finished, but the rented ${whole ? "rigs" : "rig"} delivered ${extra.deliveredPct ?? "less than 90"}% of the hashrate-hours you paid for. Our team will contact you about a partial refund for the difference.`,
-          { stats },
-          { rows: [...rows, ["Delivered", `${extra.deliveredPct ?? "< 90"}%`]] },
-          { button: view },
         ],
       });
     case "order.cancelled":
@@ -738,7 +723,6 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
     { key: "order.scheduled", content: orderEmail("order.scheduled", order, { slots }) },
     { key: "order.active", content: orderEmail("order.active", order, { slots }) },
     { key: "order.completed", content: orderEmail("order.completed", order) },
-    { key: "order.partial", content: orderEmail("order.partial", order, { deliveredPct: "82.4" }) },
     { key: "order.failed", content: orderEmail("order.failed", order) },
     {
       key: "order.cancelled",

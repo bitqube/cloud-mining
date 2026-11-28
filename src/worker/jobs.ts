@@ -562,14 +562,14 @@ export async function completeFinishedOrders(d: WorkerDeps): Promise<number> {
     await d.db.$transaction(async (tx) => {
       await tx.order.update({ where: { id: o.id }, data: { status, endsAt, deliveredMhHours: delivered.toDecimalPlaces(6).toString() } });
       await logEvent(tx, o.id, `order.${status.toLowerCase()}`, `Finished: delivered ${pct}% of ordered hashrate·hours`);
-      if (status === "COMPLETED") {
-        await queueOrderEmail(tx, o.id, "order.completed");
-      } else {
-        await queueOrderEmail(tx, o.id, "order.partial", { deliveredPct: pct });
+      // Customers are told hashrate isn't guaranteed (lib/disclaimer.ts): a contract below its
+      // rated hashrate is completed for them; admins hear about it.
+      await queueOrderEmail(tx, o.id, "order.completed");
+      if (status === "PARTIAL") {
         await queueAdminAlert(
           tx,
           `Order ${o.id.slice(-8)} finished at ${pct}%`,
-          `Delivered ${pct}% of the ordered hashrate·hours. The customer was told support will contact them about a partial refund.`,
+          `Delivered ${pct}% of the ordered hashrate·hours. The customer was told their order completed (no refund is promised for speed below the rated hashrate). Worth checking the rigs if this keeps happening.`,
           o.id,
         );
       }

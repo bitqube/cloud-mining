@@ -121,7 +121,10 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELLED: "Cancelled",
 };
 
-export function StatusBadge({ status }: { status: OrderStatus }) {
+// Customers see a contract that finished below its rated hashrate as completed: speed isn't
+// guaranteed (lib/disclaimer.ts). Admin pages pass admin to see PARTIAL.
+export function StatusBadge({ status, admin = false }: { status: OrderStatus; admin?: boolean }) {
+  if (!admin && status === "PARTIAL") status = "COMPLETED";
   return <span className={cx("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium", STATUS_TONE[status])}>
       {status === "ACTIVE" && <span className="live-dot !h-1.5 !w-1.5" />}
       {STATUS_LABEL[status]}

@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { Alert, Button, Field, Input, cx } from "@/components/ui";
+import { HashrateDisclaimer } from "@/components/hashrate-disclaimer";
+import { ACCEPT_DISCLAIMER } from "@/lib/disclaimer";
 import { placeOrderAction } from "../../actions";
 
 type CoinInfo = { id: string; name: string; hint: string; ownPoolAllowed: boolean };
@@ -189,6 +191,14 @@ export function CheckoutForm({
           </div>
         </div>
       )}
+
+      <div className="space-y-3 rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs text-muted">
+        <HashrateDisclaimer />
+        <label className="flex items-start gap-2 text-sm text-text">
+          <input type="checkbox" name="acceptRisk" required className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]" />
+          <span>{ACCEPT_DISCLAIMER}</span>
+        </label>
+      </div>
 
       {restUsd > 0 && !cryptoOn && <Alert tone="warn">BTC and ETH payments are not available right now. Please try again later.</Alert>}
 

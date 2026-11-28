@@ -41,6 +41,7 @@ const CHECKOUT_METHODS: PaymentMethod[] = ["BTC", "ETH"];
 
 export async function placeOrderAction(_: BuyState, form: FormData): Promise<BuyState> {
   const user = await requireUser();
+  if (form.get("acceptRisk") !== "on") return { error: "Please confirm you understand that hashrate is not guaranteed." };
   const raw = String(form.get("method") ?? "");
   const method = CHECKOUT_METHODS.includes(raw as PaymentMethod) ? (raw as PaymentMethod) : null;
   const ownPool =

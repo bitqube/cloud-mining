@@ -26,7 +26,7 @@ const FEATURES = [
   },
   {
     title: "Watched around the clock",
-    body: "Every rental is monitored. Under-delivering rigs are replaced or refunded, and you get an email at each step.",
+    body: "Every rental is monitored. A rig that stops is reconnected or replaced, and you get an email at each step. GPU speed varies, so hashrate is not guaranteed.",
     icon: "M2 12h4l3-8 4 16 3-8h6",
   },
 ];
