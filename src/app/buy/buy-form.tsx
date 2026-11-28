@@ -11,12 +11,10 @@ import { quoteAction } from "./actions";
 
 type CoinChip = { id: string; name: string; algo: string };
 type CoinInfo = { id: string; name: string; unit: string; unitMh: number; rigMh: number };
-type PlanCard = { id: string; name: string; sharePct: number; minutesPerDay: number; perDayUsd: number | null };
+// size: whole-rig packages only, how many times the coin's rig size the package is.
+type PlanCard = { id: string; name: string; sharePct: number; size: number; minutesPerDay: number; perDayUsd: number | null };
 
 const DAYS = [1, 3, 7, 14, 30];
-// Size chips shown for whole-rig contracts (× the coin's rig size); any size up to the
-// admin's maximum can also be typed.
-const SIZES = [1, 2, 3, 5, 10];
 // BitQube estimate, same as the pool.bitqube.org calculator: while the rig mines for you
 // your share is rig / (network + rig) of one 3.5 BTQ block (year-1 reward) a minute,
 // minus the 1% pool fee.
@@ -48,12 +46,12 @@ export function BuyForm({
   const [state, action, pending] = useActionState(quoteAction, undefined);
   const [planId, setPlanId] = useState(plans[0].id);
   const [days, setDays] = useState("1");
-  const [size, setSize] = useState("1");
 
   const plan = plans.find((p) => p.id === planId) ?? plans[0];
   const whole = plan.sharePct >= 100;
   const daysNum = Math.min(maxDays, Math.max(0, Math.floor(Number(days) || 0)));
-  const sizeNum = whole ? Math.min(maxSize, Math.max(0, Math.floor(Number(size) || 0))) : 1;
+  // A whole-rig package is its own hashrate: the card chosen is the size.
+  const sizeNum = whole ? plan.size : 1;
   const rig = coinHashrate(coin.rigMh, coin);
   const rate = (p: PlanCard) => coinHashrate((coin.rigMh * p.sharePct) / 100, coin);
   const mh = whole ? coin.rigMh * sizeNum : (coin.rigMh * plan.sharePct) / 100;
@@ -69,6 +67,9 @@ export function BuyForm({
     const c = market ? costPerDay(market.rigs, coin.rigMh * k, hours, market.limits) : null;
     return c === null ? null : Math.ceil(c * multiplier * 100) / 100;
   };
+  // Can a package be filled for the chosen days right now? (Shared ones always; whole-rig
+  // ones if rigs adding up to their hashrate are free for that long.)
+  const canFill = (p: PlanCard) => p.sharePct < 100 || !fillable || fillable.includes(p.size);
   const perDay = whole ? (sizeNum ? wholeDayUsd(sizeNum) : null) : plan.perDayUsd;
   const estUsd = perDay !== null && daysNum && sizeOk ? perDay * daysNum : null;
   const btqEst =
@@ -123,6 +124,7 @@ export function BuyForm({
                   aria-pressed={on}
                   className={cx(
                     "group relative min-w-0 rounded-2xl border px-4 py-4 text-left transition duration-300",
+                    !canFill(p) && !on && "opacity-60",
                     on
                       ? "border-accent bg-accent/10 shadow-[0_0_30px_-8px_var(--accent)]"
                       : "border-line bg-bg/40 hover:-translate-y-0.5 hover:border-line-strong",
@@ -134,9 +136,17 @@ export function BuyForm({
                   </div>
                   {p.sharePct >= 100 ? (
                     <>
-                      <div className="num mt-2 text-xl font-semibold sm:text-2xl">{shortHashrate(coin.rigMh, coin)}+</div>
-                      <div className="mt-1 text-xs text-muted">Your own rigs, around the clock</div>
-                      <div className="num mt-3 text-sm">{wholeDayUsd(1) !== null ? `from ≈ ${usd(wholeDayUsd(1)!)} / day` : " "}</div>
+                      <div className="num mt-2 text-xl font-semibold sm:text-2xl">{shortHashrate(coin.rigMh * p.size, coin)}</div>
+                      <div className="mt-1 text-xs text-muted">Your own rig{p.size > 1 ? "s" : ""}, around the clock</div>
+                      <div className="num mt-3 text-sm">
+                        {!canFill(p) ? (
+                          <span className="text-warn">Not available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} now</span>
+                        ) : wholeDayUsd(p.size) !== null ? (
+                          `≈ ${usd(wholeDayUsd(p.size)!)} / day`
+                        ) : (
+                          " "
+                        )}
+                      </div>
                     </>
                   ) : (
                     <>
@@ -153,50 +163,18 @@ export function BuyForm({
           </div>
         </div>
 
-        {whole && (
-          <div>
-            <div className="mb-3 flex items-end justify-between">
-              <span className="text-xs font-medium tracking-[0.14em] text-muted uppercase">Hashrate</span>
-              <span className="num text-3xl">{sizeNum ? shortHashrate(mh, coin) : "—"}</span>
-            </div>
-            <div className="glass flex flex-wrap gap-1 rounded-2xl p-1">
-              {SIZES.filter((k) => k <= maxSize).map((k) => {
-                const can = !fillable || fillable.includes(k);
-                return (
-                  <button
-                    type="button"
-                    key={k}
-                    onClick={() => setSize(String(k))}
-                    disabled={!can}
-                    title={can ? undefined : `Not available for ${daysNum || 1} day${daysNum === 1 ? "" : "s"} right now`}
-                    className={cx(
-                      "num flex-1 rounded-xl px-3 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-35",
-                      size === String(k) ? "bg-accent text-accent-ink shadow-[0_0_20px_-6px_var(--accent)]" : "text-muted hover:text-text",
-                    )}
-                  >
-                    {shortHashrate(coin.rigMh * k, coin)}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-2">
-              <div className="max-w-48">
-                <Field label={`Or exactly (× ${shortHashrate(coin.rigMh, coin)})`} hint={`1–${maxSize}`}>
-                  <Input type="number" min={1} max={maxSize} value={size} onChange={(e) => setSize(e.target.value)} required className="num" />
-                </Field>
-              </div>
-              {freeNow !== null && (
-                <p className="pb-6 text-xs text-muted">
-                  <span className="live-dot mr-1.5 inline-block align-middle" />
-                  {shortHashrate(freeNow, coin)} available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now
-                  {fillable && fillable.length > 0 ? `; up to ${shortHashrate(coin.rigMh * Math.max(...fillable), coin)} per order` : ""}.
-                </p>
-              )}
-            </div>
-            {!sizeOk && sizeNum > 0 && (
+        {whole && (freeNow !== null || !sizeOk) && (
+          <div className="space-y-3">
+            {freeNow !== null && (
+              <p className="text-xs text-muted">
+                <span className="live-dot mr-1.5 inline-block align-middle" />
+                {shortHashrate(freeNow, coin)} available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now.
+              </p>
+            )}
+            {!sizeOk && (
               <Alert tone="warn">
-                {shortHashrate(mh, coin)} isn&apos;t available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now.
-                {fillable && fillable.length > 0 ? ` Choose up to ${shortHashrate(coin.rigMh * Math.max(...fillable), coin)}, or fewer days.` : " Try fewer days, or again a little later."}
+                {shortHashrate(mh, coin)} isn&apos;t available for {daysNum || 1} day{daysNum === 1 ? "" : "s"} right now. Choose another package
+                or fewer days, or try again a little later.
               </Alert>
             )}
           </div>
@@ -236,8 +214,8 @@ export function BuyForm({
           {plan.sharePct >= 100 ? (
             <>
               <p>
-                <span className="font-medium text-text">How it works.</span> You choose the hashrate, from {shortHashrate(coin.rigMh, coin)}{" "}
-                up, and full-power {coin.name} rigs adding up to it are set up for you alone as soon as your
+                <span className="font-medium text-text">How it works.</span> Full-power {coin.name} rigs adding up to {hashrateLabel} are set up
+                for you alone as soon as your
                 payment confirms, usually within minutes. They mine with your address on the pool around the clock for every day you buy, so
                 the pool pays what they find straight to your wallet. We email you when mining starts and when it ends.
               </p>

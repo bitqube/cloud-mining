@@ -114,8 +114,10 @@ export async function createQuote(
   }
 
   const whole = new Decimal(plan.sharePct.toString()).gte(100);
-  const size = req.size ?? 1;
-  if (!Number.isInteger(size) || size < 1 || (!whole && size !== 1)) throw new QuoteUnavailableError("choose a valid hashrate");
+  // A whole-rig package carries its own size (2 = 2 GH/s for a 1 GH/s coin); req.size can
+  // still override it (tests, scripts).
+  const size = whole ? (req.size ?? plan.size) : 1;
+  if (!Number.isInteger(size) || size < 1) throw new QuoteUnavailableError("choose a valid hashrate");
   if (size > settings["orders.maxSize"]) {
     throw new QuoteUnavailableError(`the largest contract is ${settings["orders.maxSize"]}× the minimum`);
   }

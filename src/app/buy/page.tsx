@@ -80,6 +80,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
           id: p.id,
           name: p.name,
           sharePct: Number(p.sharePct),
+          size: p.size,
           minutesPerDay: planMinutes(p.sharePct, 1),
           perDayUsd: rigCost ? customerPrice((rigCost as Decimal).mul(p.sharePct.toString()).div(100), multiplier).toNumber() : null,
         }))}

@@ -206,6 +206,9 @@ model Plan {
   id        String   @id @default(cuid())
   name      String
   sharePct  Decimal  @db.Decimal(5, 2)
+  // Whole-rig packages (100%) only: how many times the coin's rig size the package is
+  // (2 = 2 GH/s for a 1 GH/s coin). The package card is the customer's hashrate choice.
+  size      Int      @default(1)
   active    Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())

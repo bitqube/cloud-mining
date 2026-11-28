@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createOrderFromQuote, OrderError } from "./order-service";
-import { createQuote, QuoteUnavailableError } from "./pricing-service";
+import { createQuote } from "./pricing-service";
 import { ProviderRouter } from "./providers/router";
 import type { HashrateProvider, Quote, QuoteRequest } from "./providers/types";
 import { addAddress, addPool, deleteSaved, savedFor, SavedError } from "./saved";
@@ -130,6 +130,12 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
       /only 2,500 MH\/s of BitQube hashrate is available for 1 day/,
     );
     const shared = await db.plan.create({ data: { name: "Starter", sharePct: 10, active: true } });
-    await expect(createQuote(db, router, { userId: u.id, coinId: "BTQ", planId: shared.id, days: 1, size: 2 })).rejects.toThrow(QuoteUnavailableError);
+    // A shared package is always one rig's share, whatever size is asked for.
+    expect((await createQuote(db, router, { userId: u.id, coinId: "BTQ", planId: shared.id, days: 1, size: 2 })).rigMh.toNumber()).toBe(1000);
+    // A whole-rig package carries its own hashrate: the "2 GH/s" card quotes 2 GH/s.
+    const two = await db.plan.create({ data: { name: "2 GH/s", sharePct: 100, size: 2 } });
+    const q2 = await createQuote(db, router, { userId: u.id, coinId: "BTQ", planId: two.id, days: 1 });
+    expect(q2.rigMh.toNumber()).toBe(2000);
+    expect(q2.hashrateMh.toNumber()).toBe(2000);
   });
 });

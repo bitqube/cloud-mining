@@ -140,8 +140,27 @@ export async function savePackageAction(form: FormData) {
     const name = str(form, "name");
     const share = Number(str(form, "sharePct"));
     if (!name || !(share > 0 && share <= 100)) throw new Error("A name and a share between 0 and 100% are required.");
-    await db.plan.create({ data: { name, sharePct: share, sortOrder: Number(str(form, "sortOrder") || 0) } });
+    const size = share >= 100 ? packageSize(str(form, "size")) : 1;
+    await db.plan.create({ data: { name, sharePct: share, size, sortOrder: Number(str(form, "sortOrder") || 0) } });
     return `Package "${name}" added.`;
+  });
+}
+
+// Whole-rig packages: how many times the coin's rig size (blank = 1).
+function packageSize(raw: string): number {
+  const n = raw === "" ? 1 : Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error("Hashrate must be a whole number of rigs, 1 or more.");
+  return n;
+}
+
+export async function updatePackageAction(form: FormData) {
+  await run("/admin/packages", async () => {
+    const id = str(form, "id");
+    const plan = await db.plan.findUniqueOrThrow({ where: { id } });
+    const name = str(form, "name") || plan.name;
+    const size = Number(plan.sharePct) >= 100 ? packageSize(str(form, "size")) : 1;
+    await db.plan.update({ where: { id }, data: { name: name.slice(0, 40), size, sortOrder: Number(str(form, "sortOrder") || plan.sortOrder) } });
+    return `Package "${name}" saved.`;
   });
 }
 
