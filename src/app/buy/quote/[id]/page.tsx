@@ -8,7 +8,6 @@ import { addressHint } from "@/lib/coins";
 import { db } from "@/lib/db";
 import { usd } from "@/lib/format";
 import { kycBlockReason } from "@/lib/kyc/service";
-import { nowPaymentsConfig } from "@/lib/nowpayments/client";
 import { walletAccepts } from "@/lib/wallet/config";
 import { savedFor } from "@/lib/saved";
 import { getSettings } from "@/lib/settings";
@@ -29,7 +28,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   // While BTQ is on, a fixed share of the price is paid in BTQ (0 when off).
   const price = Number(quote.priceUsd);
   const btqShare = btqShareFor(btqWalletFromEnv(), settings, quote.priceUsd.toString());
-  const cryptoOn = !!nowPaymentsConfig() || (settings["payments.gateway"] === "wallet" && (walletAccepts("BTC") || walletAccepts("ETH")));
+  const cryptoOn = walletAccepts("BTC") || walletAccepts("ETH");
   const wholeRig = Number(quote.sharePct) >= 100;
   const kycBlock = kycBlockReason(settings, user);
   const saved = await savedFor(db, user.id, coin.id);

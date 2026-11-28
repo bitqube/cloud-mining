@@ -101,7 +101,9 @@ export default async function AdminOrder({
                   v={
                     `${usd(p.amountUsd)} · ${p.status}` +
                     (p.amountAsset && p.payAddress ? ` · ${p.amountAsset.toFixed()} ${p.method}${p.receivedAsset ? ` (${p.receivedAsset.toFixed()} received)` : ""} to ${p.payAddress}` : "") +
-                    (p.providerRef ? ` · ${p.payAddress ? "NOWPayments " : ""}${p.providerRef}` : "")
+                    (p.providerRef && p.providerRef !== p.payAddress ? ` · ${p.providerRef}` : "") +
+                    (p.addressIndex !== null ? ` · wallet index ${p.addressIndex}` : "") +
+                    (p.settledAt ? ` · sent on ${p.settledAt.toISOString().slice(0, 16).replace("T", " ")}` : "")
                   }
                 />
               ),

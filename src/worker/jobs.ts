@@ -4,7 +4,7 @@ import type { Coin, Order, Prisma, PrismaClient, RentalStatus, RigDay, Slot } fr
 import { minutesLabel } from "../lib/coin-format";
 import { coinProblems, houseTarget, mrrProfileFor, orderTarget } from "../lib/coins";
 import { queueAdminAlert, queueOrderEmail } from "../lib/email/outbox";
-import { committedRigSpendUsd, logEvent } from "../lib/order-service";
+import { logEvent } from "../lib/order-service";
 import { coinPorts } from "../lib/providers";
 import type { ProviderRouter } from "../lib/providers/router";
 import type { AllocationState, HashrateProvider, StratumTarget } from "../lib/providers/types";
@@ -624,30 +624,4 @@ async function fundsOnTheWay(d: WorkerDeps, now: Date): Promise<boolean> {
     d.db.transfer.count({ where: { kind: "MRR", status: { not: "FAILED" }, createdAt: { gt: new Date(now.getTime() - FUNDS_IN_FLIGHT_MS) } } }),
   ]);
   return waiting + sent > 0;
-}
-
-// ── MRR balance ──────────────────────────────────────────────────────────────────────
-
-const LOW_BALANCE_SUBJECT = "MRR balance doesn't cover the rigs waiting to be rented";
-
-// Tells admins (at most every 6 hours) when the MRR balance is below what rigs already owed
-// to customers will cost, so it can be topped up before a rental fails.
-export async function checkMrrBalance(d: WorkerDeps, balanceUsd: () => Promise<Decimal>, now = new Date()): Promise<number> {
-  const settings = await getSettings(d.db);
-  if (!settings["mrr.balanceCheck"]) return 0;
-  const need = await committedRigSpendUsd(d.db, settings["pricing.slippagePct"]);
-  if (need.lte(0)) return 0;
-  const have = await balanceUsd();
-  if (have.gte(need)) return 0;
-  const recent = await d.db.email.findFirst({
-    where: { kind: "admin.alert", subject: { endsWith: LOW_BALANCE_SUBJECT }, createdAt: { gte: new Date(now.getTime() - 6 * 3_600_000) } },
-  });
-  if (recent) return 0;
-  await queueAdminAlert(
-    d.db,
-    LOW_BALANCE_SUBJECT,
-    `The MiningRigRentals balance is worth $${have.toFixed(2)}, but rigs customers have ordered may cost up to $${need.toFixed(2)}. Top up the MRR balance in BTC or ETH, or those rentals will fail and be retried.`,
-  );
-  d.log(`MRR balance $${have.toFixed(2)} below $${need.toFixed(2)} owed; admins alerted`);
-  return 1;
 }

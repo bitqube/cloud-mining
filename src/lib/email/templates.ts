@@ -336,7 +336,7 @@ export interface OrderEmailExtra {
   deliveredPct?: string; // order.partial
   // order.placed with a BTQ part: what to send where. usd is the BTQ part's dollar value.
   btq?: { amount: string; address: string; until: Date; usd?: string };
-  // order.placed with a BTC/ETH part (NOWPayments): what to send where.
+  // order.placed with a BTC/ETH part: what to send to the order's own address.
   crypto?: { currency: "BTC" | "ETH"; amount: string; address: string; until: Date; usd: string };
   slots?: Array<{ startsAt: Date; endsAt: Date }>; // order.scheduled / order.active
 }

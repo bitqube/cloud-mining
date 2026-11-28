@@ -7,9 +7,7 @@ import { btqWalletFromEnv } from "../lib/btq/wallet";
 import { db } from "../lib/db";
 import { smtpSender } from "../lib/email/mailer";
 import { deliverPendingEmails } from "../lib/email/outbox";
-import { nowPaymentsFromEnv } from "../lib/nowpayments/client";
-import { pollNowPayments } from "../lib/nowpayments/service";
-import { assetUsd, buildMrrProvider, mrrBalanceUsd, rentalCurrencyFor, sharedMrrApi } from "../lib/providers";
+import { assetUsd, buildMrrProvider, rentalCurrencyFor, sharedMrrApi } from "../lib/providers";
 import { chainsFor } from "../lib/wallet/chains";
 import { readMnemonic, safeConfig } from "../lib/wallet/config";
 import { accountXpubs } from "../lib/wallet/keys";
@@ -19,7 +17,6 @@ import { ProviderRouter } from "../lib/providers/router";
 import {
   bookPaidOrders,
   cancelUnpaidOrders,
-  checkMrrBalance,
   completeFinishedOrders,
   finishRigDays,
   flagStuckRenting,
@@ -82,9 +79,8 @@ async function main() {
 
   const send = smtpSender();
   const wallet = btqWalletFromEnv();
-  const crypto = nowPaymentsFromEnv();
   log(
-    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}${crypto ? "" : "; NOWPAYMENTS_* not set"}${walletNote}`,
+    `worker started (tick ${TICK_MS} ms)${send ? "" : "; SMTP not configured, emails stay queued"}${wallet ? "" : "; BTQ_RPC_* not set, BTQ payments off"}${walletNote}`,
   );
   // For Admin → Wallet, which can't see the worker's files.
   const status = `${walletNote.replace(/^; /, "") || "wallet off"} (worker started ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC)`;
@@ -97,9 +93,6 @@ async function main() {
     if (chains && tick % 2 === 0) jobs.push(["wallet", () => watchWalletPayments(db, chains, log)]);
     // Right after the watcher, so money confirmed this tick heads to MRR straight away.
     if (settle) jobs.push(["settle", () => settleWalletPayments(settle!)]);
-    // NOWPayments tells us by IPN; this catches any that got lost.
-    if (crypto && tick % POLL_EVERY_TICKS === 0) jobs.push(["nowpayments", () => pollNowPayments(db, crypto, log)]);
-    if (tick % PRICE_EVERY_TICKS === 0) jobs.push(["mrr-balance", () => checkMrrBalance(deps, mrrBalanceUsd)]);
     if (tick % POLL_EVERY_TICKS === 0) jobs.push(["poll", () => pollActiveRentals(deps)]);
     jobs.push(
       ["book", () => bookPaidOrders(deps)],

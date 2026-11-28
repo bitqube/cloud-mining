@@ -12,8 +12,7 @@ import { cx } from "./ui";
 // polled every few seconds. An order paid in two parts (BTQ + BTC/ETH) shows a row each.
 
 const NETWORK: Record<Method, string> = { BTC: "Bitcoin", ETH: "Ethereum", BTQ: "BitQube" };
-// Blocks drawn while confirming. BTQ shows exactly what it needs; for BTC/ETH it is only a
-// picture, since NOWPayments decides when those count.
+// Blocks drawn while confirming (the "n of m" text gives the exact count needed).
 const BLOCKS_SHOWN: Record<Method, number> = { BTC: 3, ETH: 12, BTQ: 6 };
 const TYPICAL: Record<Method, string> = {
   BTC: "usually 10 to 30 minutes",

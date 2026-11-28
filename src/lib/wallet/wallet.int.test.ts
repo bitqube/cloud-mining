@@ -3,6 +3,9 @@ import * as bitcoin from "bitcoinjs-lib";
 import { PrismaClient } from "@prisma/client";
 import { parseTransaction, type Hex } from "viem";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { cancelUnpaidOrders, type WorkerDeps } from "../../worker/jobs";
+import { watchBtqPayments } from "../btq/payments";
+import type { BtqWallet } from "../btq/wallet";
 import { createOrderFromQuote } from "../order-service";
 import type { BtcChain, Chains, EthChain, Received } from "./chains";
 import { walletConfig } from "./config";
@@ -155,13 +158,57 @@ describe.skipIf(!url)("our own BTC/ETH wallet (integration)", () => {
     expect(email.text).toContain("0.0005 BTC");
   });
 
-  it("falls back to NOWPayments when that is the gateway chosen", async () => {
-    await setting("payments.gateway", "nowpayments");
-    const user = await db.user.create({ data: { email: `n${Date.now()}@x.io`, passwordHash: "x" } });
+  it("refuses BTC when the wallet isn't set up, and never checks the MRR balance", async () => {
+    env({ WALLET_BTC_XPUB: undefined });
+    await expect(order("BTC")).rejects.toThrow(/BTC payments are not available/);
+    // ETH is set up: taken whatever MRR holds (no balance is even asked for).
+    await expect(order("ETH")).resolves.toBeTruthy();
+  });
+
+  it("doesn't cancel an order whose payment is on the chain but not yet confirmed", async () => {
+    const f = fakeChains();
+    const { o, p } = await order("BTC");
+    f.payBtc(p.payAddress!, "0.0005", 0);
+    await watchWalletPayments(db, f.chains, () => {});
+    // Long after the quote and the payment window.
+    const later = new Date(Date.now() + 3 * 3_600_000);
+    expect(await cancelUnpaidOrders({ db, log: () => {} } as unknown as WorkerDeps, later)).toBe(0);
+    f.payBtc(p.payAddress!, "0.0005", 2);
+    await watchWalletPayments(db, f.chains, () => {}, later);
+    expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe("PAID");
+  });
+
+  it("with BTQ on, takes the set share in BTQ and the rest in BTC, paid only when both are", async () => {
+    await setting("btq.enabled", "true");
+    await setting("btq.usdRate", "0.01");
+    await setting("btq.sharePct", "20");
+    const paidBtq = new Map<string, Decimal>();
+    let n = 0;
+    const btqWallet: BtqWallet = {
+      newAddress: async () => `Btest${++n}`,
+      async listReceived() {
+        return new Map([...paidBtq].map(([a, amount]) => [a, { amount, confirmations: 10, txids: [`${a}-tx`] }]));
+      },
+      receivedBy: async (a) => paidBtq.get(a) ?? new Decimal(0),
+    };
+    const user = await db.user.create({ data: { email: `b${Date.now()}@x.io`, passwordHash: "x" } });
     const q = await db.quote.create({
-      data: { userId: user.id, coinId: "BTQ", sharePct: 100, days: 1, rigMh: 1000, rigCostUsd: 30, hashrateMh: 1000, hours: 24, costUsd: 30, multiplier: 1.6, multiplierSource: "global", priceUsd: 50, expiresAt: new Date(Date.now() + 900_000) },
+      data: { userId: user.id, coinId: "BTQ", sharePct: 100, days: 1, rigMh: 1000, rigCostUsd: 30, hashrateMh: 1000, hours: 24, costUsd: 30, multiplier: 1.6, multiplierSource: "global", priceUsd: 100, expiresAt: new Date(Date.now() + 900_000) },
     });
-    await expect(createOrderFromQuote(db, { quoteId: q.id, userId: user.id, payoutAddress: CUSTOMER, method: "BTC", walletRate: async (c) => RATE[c] })).rejects.toThrow(/not available/);
+    const o = await createOrderFromQuote(db, { quoteId: q.id, userId: user.id, payoutAddress: CUSTOMER, method: "BTC", btqWallet, walletRate: async (c) => RATE[c] });
+    const btc = await db.payment.findFirstOrThrow({ where: { orderId: o.id, method: "BTC" } });
+    const btq = await db.payment.findFirstOrThrow({ where: { orderId: o.id, method: "BTQ" } });
+    expect([btc.amountUsd.toFixed(2), btc.amountAsset!.toFixed(), btc.gateway]).toEqual(["80.00", "0.0008", "wallet"]);
+    expect([btq.amountUsd.toFixed(2), btq.amountAsset!.toFixed()]).toEqual(["20.00", "2000"]);
+    expect((await db.email.findFirstOrThrow({ where: { orderId: o.id, kind: "order.placed" } })).subject).toContain("0.0008 BTC and 2000 BTQ");
+
+    const f = fakeChains();
+    f.payBtc(btc.payAddress!, "0.0008", 2);
+    await watchWalletPayments(db, f.chains, () => {});
+    expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe("PENDING_PAYMENT");
+    paidBtq.set(btq.providerRef!, new Decimal(2000));
+    await watchBtqPayments(db, btqWallet, () => {});
+    expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe("PAID");
   });
 
   it("confirms a BTC payment once it has enough confirmations", async () => {

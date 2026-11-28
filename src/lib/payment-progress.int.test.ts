@@ -25,8 +25,8 @@ async function order(
       status, startedAt: extra.startedAt, createdAt: extra.createdAt,
       payments: {
         create: {
-          method: "BTC", amountUsd: 126, amountAsset: "0.00126", rateUsd: 100000, providerRef: `np-${Math.random()}`,
-          payAddress: "bc1qtest", status: pay.status ?? "PENDING", seenAt: pay.seenAt, receivedAsset: pay.received,
+          method: "BTC", amountUsd: 126, amountAsset: "0.00126", rateUsd: 100000, providerRef: `bc1qtest${Math.random()}`,
+          payAddress: "bc1qtest", gateway: "wallet", status: pay.status ?? "PENDING", seenAt: pay.seenAt, receivedAsset: pay.received,
           expiresAt: pay.expiresAt ?? new Date(Date.now() + 20 * 60_000), txid: pay.txid,
         },
       },
@@ -53,11 +53,13 @@ describe.skipIf(!url)("payment progress (integration)", () => {
     expect(p).toMatchObject({ orderId: o.id, stage: "waiting", what: "3 GH/s of BitQube for 3 days" });
     expect(p.parts).toMatchObject([{ method: "BTC", state: "waiting", amount: "0.00126", address: "bc1qtest" }]);
 
-    // Seen, with a transaction id that isn't a real hash: confirmations stay unknown (no lookup).
-    await db.payment.updateMany({ where: { orderId: o.id }, data: { seenAt: new Date(), txid: "not-a-hash" } });
+    // Seen on the chain, not in a block yet; then one confirmation of the two needed.
+    await db.payment.updateMany({ where: { orderId: o.id }, data: { seenAt: new Date(), receivedAsset: "0.00126", confirmations: 0 } });
     [p] = await trackedOrders(db, u.id);
     expect(p.stage).toBe("seen");
-    expect(p.parts[0]).toMatchObject({ state: "seen", confirmations: null, inBlock: false, required: null });
+    expect(p.parts[0]).toMatchObject({ state: "seen", confirmations: 0, inBlock: false, required: 2 });
+    await db.payment.updateMany({ where: { orderId: o.id }, data: { confirmations: 1 } });
+    expect((await trackedOrders(db, u.id))[0].parts[0]).toMatchObject({ confirmations: 1, inBlock: true, required: 2 });
 
     for (const [status, stage] of [["PAID", "confirmed"], ["QUEUED", "renting"]] as const) {
       await db.order.update({ where: { id: o.id }, data: { status } });
@@ -92,7 +94,7 @@ describe.skipIf(!url)("payment progress (integration)", () => {
     expect(p.parts[1]).toMatchObject({ state: "seen", confirmations: 3, inBlock: true, required: 6 });
 
     await db.payment.update({ where: { id: btq.id }, data: { status: "CONFIRMED" } });
-    await db.payment.updateMany({ where: { orderId: o.id, method: "BTC" }, data: { seenAt: new Date() } });
+    await db.payment.updateMany({ where: { orderId: o.id, method: "BTC" }, data: { seenAt: new Date(), receivedAsset: "0.00126", confirmations: 0 } });
     [p] = await trackedOrders(db, u.id);
     expect(p.stage).toBe("seen");
     expect(p.parts.map((x) => x.state)).toEqual(["seen", "paid"]);

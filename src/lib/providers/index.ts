@@ -84,11 +84,6 @@ export async function mrrBalancesUsd(): Promise<Array<{ currency: MrrCurrency; u
   return out;
 }
 
-// What the MRR account can spend, in USD, across the rental currencies.
-export async function mrrBalanceUsd(): Promise<Decimal> {
-  return (await mrrBalancesUsd()).reduce((s, b) => s.add(b.usd), new Decimal(0));
-}
-
 // The currency to pay a rental of `needUsd` with: the first whose balance covers it.
 export async function rentalCurrencyFor(needUsd: Decimal): Promise<{ currency: MrrCurrency | null; balances: Array<{ currency: MrrCurrency; usd: Decimal }> }> {
   const balances = await mrrBalancesUsd();

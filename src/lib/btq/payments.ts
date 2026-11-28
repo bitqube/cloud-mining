@@ -106,7 +106,7 @@ export interface DepositWatch {
   method: PaymentMethod;
   unit: string; // "BTQ"
   minConf: number;
-  // Only these payments (e.g. BTC paid to our wallet, not through NOWPayments).
+  // Only these payments (e.g. BTC paid to our wallet, not older gateway payments).
   where?: Prisma.PaymentWhereInput;
   // What arrived at these addresses; addresses with nothing may be left out.
   received(addresses: string[]): Promise<Map<string, Received>>;

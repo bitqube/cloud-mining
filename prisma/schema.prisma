@@ -43,8 +43,8 @@ enum PaymentMethod {
   STRIPE
   USDT
   BTQ
-  BTC // our own wallet (gateway "wallet") or NOWPayments
-  ETH // our own wallet (gateway "wallet") or NOWPayments
+  BTC // our own wallet (gateway "wallet"); older rows: NOWPayments, since removed
+  ETH // our own wallet (gateway "wallet"); older rows: NOWPayments, since removed
   MANUAL // confirmed by an admin (bank transfer, test orders, before gateways are live)
 }
 
@@ -351,7 +351,7 @@ model Payment {
   rateUsd       Decimal?      @db.Decimal(24, 8)
   providerRef   String?       @unique // Stripe session id, NOWPayments payment id, or BTQ/BTC/ETH deposit address
   payAddress    String? // BTC/ETH: the deposit address the customer pays
-  // BTC/ETH: "wallet" = our own HD wallet (lib/wallet), else NOWPayments.
+  // BTC/ETH: "wallet" = our own HD wallet (lib/wallet); "nowpayments"/null = older rows.
   gateway       String?
   // gateway "wallet": the derivation index of payAddress (m/84'/c'/0'/0/i or m/44'/60'/0'/0/i).
   addressIndex  Int?

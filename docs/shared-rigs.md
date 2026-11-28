@@ -50,8 +50,8 @@ A package of 100% is a whole rig. It isn't shared: once paid, it gets its own ri
 
 ## Payments
 
-Customers pay in **BTC or ETH through NOWPayments** (see [crypto-payments.md](crypto-payments.md)). While BTQ is on (Admin → BTQ), a fixed share of every price (`btq.sharePct`) is paid in BTQ to an address of the order's own and the rest in BTC or ETH; the share is lowered for an order if needed so the BTQ part stays within `btq.maxOrderUsd`. With BTQ off, the whole price is BTC or ETH. The order is paid once every part is confirmed. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
+Customers pay in **BTC or ETH to our own wallet** (see [crypto-payments.md](crypto-payments.md)). While BTQ is on (Admin → BTQ), a fixed share of every price (`btq.sharePct`) is paid in BTQ to an address of the order's own and the rest in BTC or ETH; the share is lowered for an order if needed so the BTQ part stays within `btq.maxOrderUsd`. With BTQ off, the whole price is BTC or ETH. The order is paid once every part is confirmed. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
 
-**MRR balance check** (`mrr.balanceCheck`, Admin → Settings, on by default): an order is refused unless the MRR balance covers it on top of every rig already owed (rig days not yet rented, and orders paid or awaiting payment). Admins are alerted, at most every 6 hours, when orders are refused or the balance drops below what's owed.
+**No MRR balance check.** Orders are never refused over the MRR balance. A rental pays from whatever MRR holds (BTC or ETH); when that isn't enough, the rig waits while the customer's own payment reaches MRR from our wallet, then rents (see [crypto-payments.md](crypto-payments.md)).
 
 Code: `src/lib/slots.ts` (allocation, pure), `src/lib/coins.ts` (addresses, pools), `src/worker/jobs.ts` (book, rent, switch, finish).

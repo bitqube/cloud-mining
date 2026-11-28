@@ -63,7 +63,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       (order.status === "CANCELLED" && Number(btq.receivedAsset ?? 0) > 0));
   const settings = await getSettings(db);
   const minConf = settings["btq.confirmations"];
-  // BTC/ETH through NOWPayments: while unpaid, and after a cancel if coins arrived late.
+  // BTC/ETH to our wallet: while unpaid, and after a cancel if coins arrived late.
   const crypto = order.payments.findLast((p) => (p.method === "BTC" || p.method === "ETH") && p.payAddress);
   const showCrypto =
     crypto &&

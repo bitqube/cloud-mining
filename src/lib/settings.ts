@@ -11,7 +11,6 @@ export interface Settings {
   "pricing.slippagePct": number;
   "mrr.minRpi": number;
   "mrr.maxActiveCostUsd": number; // cap on what all rigs rented at once may cost (0 = no cap)
-  "mrr.balanceCheck": boolean; // refuse orders the MRR balance can't pay for, on top of what's already owed to rigs
   "orders.maxDays": number;
   "orders.maxSize": number; // largest whole-rig contract, in multiples of the coin's minimum (10 = 10 GH/s for BTQ)
   "slots.minBookedPct": number; // a shared rig is rented once this share of its day is sold…
@@ -27,7 +26,6 @@ export interface Settings {
   "btq.confirmations": number; // blocks before a BTQ payment counts as paid
   "btq.maxOrderUsd": number; // largest order payable in BTQ (a reversed payment costs at most this)
   "btq.paymentWindowMinutes": number; // how long the customer has to send BTQ
-  "payments.gateway": "wallet" | "nowpayments"; // who takes BTC/ETH: our own wallet (lib/wallet) or NOWPayments
   "wallet.settle": boolean; // our wallet sends paid money on (MRR share + the rest to the owner); off = it stays put
   "wallet.btcConfirmations": number; // blocks before a BTC payment to our wallet counts as paid
   "wallet.ethConfirmations": number; // …an ETH payment
@@ -42,7 +40,6 @@ export const DEFAULTS: Settings = {
   "pricing.slippagePct": DEFAULT_SLIPPAGE_PCT,
   "mrr.minRpi": 80,
   "mrr.maxActiveCostUsd": 500,
-  "mrr.balanceCheck": true,
   "orders.maxDays": 30,
   "orders.maxSize": 10,
   "slots.minBookedPct": 50,
@@ -58,7 +55,6 @@ export const DEFAULTS: Settings = {
   "btq.confirmations": 6,
   "btq.maxOrderUsd": 200,
   "btq.paymentWindowMinutes": 60,
-  "payments.gateway": "wallet",
   "wallet.settle": false,
   "wallet.btcConfirmations": 2,
   "wallet.ethConfirmations": 12,
@@ -78,20 +74,12 @@ const bool = (raw: string) => {
   return raw === "true";
 };
 
-const oneOf =
-  <T extends string>(...values: T[]) =>
-  (raw: string): T => {
-    if (!values.includes(raw as T)) throw new Error(`must be one of ${values.join(", ")}`);
-    return raw as T;
-  };
-
 const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "provisioning.enabled": bool,
   "pricing.globalMultiplier": (raw) => parseMultiplier(raw),
   "pricing.slippagePct": num(0, 50),
   "mrr.minRpi": num(0, 100),
   "mrr.maxActiveCostUsd": num(0, 1_000_000),
-  "mrr.balanceCheck": bool,
   "orders.maxDays": num(1, 365),
   "orders.maxSize": num(1, 1000),
   "slots.minBookedPct": num(0, 100),
@@ -111,7 +99,6 @@ const PARSERS: { [K in SettingKey]: Parser<K> } = {
   "btq.confirmations": num(1, 1000),
   "btq.maxOrderUsd": num(1, 1_000_000),
   "btq.paymentWindowMinutes": num(15, 1440),
-  "payments.gateway": oneOf("wallet", "nowpayments"),
   "wallet.settle": bool,
   "wallet.btcConfirmations": num(1, 100),
   "wallet.ethConfirmations": num(1, 200),

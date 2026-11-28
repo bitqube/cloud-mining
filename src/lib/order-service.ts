@@ -6,10 +6,8 @@ import { btqShareFor, BtqUnavailableError, newBtqPaymentTerms, type BtqPaymentTe
 import type { BtqWallet } from "./btq/wallet";
 import { planMinutes } from "./coin-format";
 import { addressHint, isValidPayoutAddress, parseOwnPool } from "./coins";
-import { queueAdminAlert, queueOrderEmail } from "./email/outbox";
+import { queueOrderEmail } from "./email/outbox";
 import { kycBlockReason } from "./kyc/service";
-import { CURRENCY_OF, NowPaymentsError, type NowPayment, type NowPaymentsApi } from "./nowpayments/client";
-import { rigBudget } from "./pricing";
 import { claimQuote, QuoteUnavailableError } from "./pricing-service";
 import { getSettings } from "./settings";
 import { walletAccepts } from "./wallet/config";
@@ -39,32 +37,8 @@ export interface OrderInput {
   // Pays the part not covered by BTQ (BTC or ETH at checkout); null when BTQ covers it all.
   method: PaymentMethod | null;
   btqWallet?: BtqWallet | null;
-  // NOWPayments, for BTC and ETH when the gateway setting says so (or our wallet can't).
-  crypto?: NowPaymentsApi | null;
-  ipnUrl?: string;
-  // Our own wallet (lib/wallet): the coin's USD price, to quote the amount.
+  // BTC/ETH go to our own wallet (lib/wallet): the coin's USD price, to quote the amount.
   walletRate?: (c: Chain) => Promise<Decimal>;
-  // What the MRR account can still spend, in USD; checked when mrr.balanceCheck is on.
-  mrrBalanceUsd?: () => Promise<Decimal>;
-}
-
-// Rig money already spoken for: rig days not rented yet, plus orders paid or awaiting
-// payment that aren't booked onto one. Rented rigs were paid for when rented.
-export async function committedRigSpendUsd(db: PrismaClient | Prisma.TransactionClient, slippagePct: number): Promise<Decimal> {
-  const [days, orders] = await Promise.all([
-    db.rigDay.findMany({ where: { status: { in: ["OPEN", "RENTING"] } }, select: { maxCostUsd: true } }),
-    db.order.findMany({
-      where: { status: { in: ["PENDING_PAYMENT", "PAID"] } },
-      select: { quotedRigCostUsd: true, sharePct: true, days: true },
-    }),
-  ]);
-  let sum = days.reduce((s, d) => s.add(d.maxCostUsd.toString()), new Decimal(0));
-  for (const o of orders) sum = sum.add(orderBudgetUsd(o, slippagePct));
-  return sum;
-}
-
-export function orderBudgetUsd(o: { quotedRigCostUsd: Decimal.Value | { toString(): string }; sharePct: Decimal.Value | { toString(): string }; days: number }, slippagePct: number) {
-  return rigBudget(o.quotedRigCostUsd.toString(), slippagePct).mul(o.sharePct.toString()).div(100).mul(o.days);
 }
 
 // The BTQ part of a price, rounded up to the cent; the rest is paid another way.
@@ -114,22 +88,8 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     if (!(e instanceof SavedError)) console.error("saving checkout details failed", e); // never blocks the order
   }
 
-  // Never take money for rig time the MRR balance can't pay for.
-  if (settings["mrr.balanceCheck"] && opts.mrrBalanceUsd) {
-    const slip = settings["pricing.slippagePct"];
-    const need = (await committedRigSpendUsd(db, slip)).add(orderBudgetUsd({ quotedRigCostUsd: quote.rigCostUsd, sharePct: quote.sharePct, days: quote.days }, slip));
-    let have: Decimal;
-    try {
-      have = await opts.mrrBalanceUsd();
-    } catch (e) {
-      console.error("MRR balance check failed", e);
-      throw new OrderError("We can't take new orders for a moment. Please try again in a few minutes.");
-    }
-    if (have.lt(need)) {
-      await noteCapacityFull(db, have, need);
-      throw new OrderError("We're fully booked right now. Please try again later; more capacity is added regularly.");
-    }
-  }
+  // No MRR balance check: rentals use whatever balance MRR holds, and otherwise wait for
+  // the customer's own payment to reach MRR (worker/jobs.ts rentRigDay).
 
   // While BTQ is on, a fixed share of the price is paid in BTQ; the rest in BTC or ETH.
   const share = btqShareFor(opts.btqWallet ?? null, settings, quote.priceUsd.toString());
@@ -149,32 +109,16 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     }
   }
 
-  // BTC/ETH: our own wallet gives the order an address of its own and holds the amount for
-  // the payment window; or NOWPayments does both, if that's the gateway in use.
+  // BTC/ETH: our own wallet gives the order an address of its own and holds the amount
+  // for the payment window.
   let own: WalletPaymentTerms | undefined;
   const crypto = restUsd.gt(0) && (opts.method === "BTC" || opts.method === "ETH") ? (opts.method as Chain) : null;
-  if (crypto && settings["payments.gateway"] === "wallet" && walletAccepts(crypto) && opts.walletRate) {
+  if (crypto) {
+    if (!walletAccepts(crypto) || !opts.walletRate) throw new OrderError(`${crypto} payments are not available right now.`);
     try {
       own = await newWalletPaymentTerms(db, crypto, restUsd, { settings, rateUsd: opts.walletRate });
     } catch (e) {
       if (e instanceof WalletUnavailableError) throw new OrderError(e.message);
-      throw e;
-    }
-  }
-  let np: NowPayment | undefined;
-  if (crypto && !own) {
-    if (!opts.crypto || !opts.ipnUrl) throw new OrderError(`${opts.method} payments are not available right now.`);
-    try {
-      np = await opts.crypto.createPayment({
-        priceUsd: restUsd.toFixed(2),
-        currency: CURRENCY_OF[crypto],
-        orderId: id,
-        description: `BitQube Cloud order ${id.slice(-8)}`,
-        ipnUrl: opts.ipnUrl,
-      });
-    } catch (e) {
-      console.error("NOWPayments createPayment failed", e);
-      if (e instanceof NowPaymentsError) throw new OrderError(`${opts.method} payments are temporarily unavailable. Please try again shortly.`);
       throw e;
     }
   }
@@ -201,19 +145,6 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
       gateway: WALLET_GATEWAY,
       addressIndex: own.addressIndex,
       expiresAt: own.expiresAt,
-    });
-  } else if (np) {
-    const amount = new Decimal(String(np.pay_amount));
-    const until = np.expiration_estimate_date ? new Date(np.expiration_estimate_date) : null;
-    payments.push({
-      method: opts.method!,
-      amountUsd: restUsd.toString(),
-      amountAsset: amount.toString(),
-      rateUsd: restUsd.div(amount).toDecimalPlaces(8).toString(),
-      providerRef: String(np.payment_id),
-      payAddress: np.pay_address,
-      gateway: "nowpayments",
-      expiresAt: until && !Number.isNaN(until.getTime()) ? until : quote.expiresAt,
     });
   } else if (restUsd.gt(0)) {
     payments.push({ method: opts.method!, amountUsd: restUsd.toString(), expiresAt: quote.expiresAt });
@@ -248,11 +179,11 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     await logEvent(tx, order.id, "order.created", `Order placed, paying ${how}`);
     await queueOrderEmail(tx, order.id, "order.placed", {
       ...(btq && { btq: { amount: btq.amountAsset.toFixed(), address: btq.address, until: btq.expiresAt, usd: btqUsd.toFixed(2) } }),
-      ...((np || own) && {
+      ...(own && {
         crypto: {
           currency: opts.method as "BTC" | "ETH",
-          amount: own ? own.amountAsset.toFixed() : new Decimal(String(np!.pay_amount)).toFixed(),
-          address: own ? own.address : np!.pay_address,
+          amount: own.amountAsset.toFixed(),
+          address: own.address,
           until: payments.at(-1)!.expiresAt as Date,
           usd: restUsd.toFixed(2),
         },
@@ -260,18 +191,6 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     });
     return order;
   });
-}
-
-// An admin alert when orders are being turned away for lack of MRR balance; at most every 6h.
-async function noteCapacityFull(db: PrismaClient, have: Decimal, need: Decimal) {
-  const subject = "MRR balance too low: new orders are being refused";
-  const recent = await db.email.findFirst({ where: { kind: "admin.alert", subject: { endsWith: subject }, createdAt: { gte: new Date(Date.now() - 6 * 3_600_000) } } });
-  if (recent) return;
-  await queueAdminAlert(
-    db,
-    subject,
-    `A customer's order was refused because the MiningRigRentals balance ($${have.toFixed(2)}) doesn't cover rigs already owed plus the new order ($${need.toFixed(2)}). Top up the MRR balance in BTC or ETH to take orders again.`,
-  );
 }
 
 // Confirms one part of an order's payment (called by payment watchers/webhooks), or for

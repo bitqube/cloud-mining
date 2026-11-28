@@ -77,7 +77,7 @@ export default async function AdminWallet({ searchParams }: { searchParams: Prom
     <Page title="Wallet">
       <Flash sp={sp} />
       <p className="mb-6 max-w-3xl text-sm text-muted">
-        Our own BTC/ETH wallet. Each order gets its own deposit address. Once a payment confirms, the worker sends the order&apos;s rig cost to
+        Our own BTC/ETH wallet takes every BTC and ETH payment. Each order gets its own deposit address. Once a payment confirms, the worker sends the order&apos;s rig cost to
         MRR and the rest to the owner. Addresses and limits are set in the server&apos;s .env only; nothing here can change where money goes.
       </p>
       {!cfg && <Alert tone="error">The wallet settings in .env are invalid; see the web logs.</Alert>}
@@ -101,18 +101,6 @@ export default async function AdminWallet({ searchParams }: { searchParams: Prom
           <Card>
             <form action={setSettingAction} className="space-y-2">
               <input type="hidden" name="back" value={BACK} />
-              <input type="hidden" name="key" value="payments.gateway" />
-              <input type="hidden" name="value" value={settings["payments.gateway"] === "wallet" ? "nowpayments" : "wallet"} />
-              <div className="text-sm font-medium">
-                BTC/ETH payments go to <span className="text-accent">{settings["payments.gateway"] === "wallet" ? "our wallet" : "NOWPayments"}</span>
-              </div>
-              <Button variant="secondary">Switch to {settings["payments.gateway"] === "wallet" ? "NOWPayments" : "our wallet"}</Button>
-              <p className="text-xs text-muted">New orders only. With our wallet chosen but a coin not set up, that coin falls back to NOWPayments.</p>
-            </form>
-          </Card>
-          <Card>
-            <form action={setSettingAction} className="space-y-2">
-              <input type="hidden" name="back" value={BACK} />
               <input type="hidden" name="key" value="wallet.settle" />
               <input type="hidden" name="value" value={settings["wallet.settle"] ? "false" : "true"} />
               <div className="text-sm font-medium">
@@ -122,7 +110,7 @@ export default async function AdminWallet({ searchParams }: { searchParams: Prom
               <Button variant={settings["wallet.settle"] ? "danger" : "secondary"}>{settings["wallet.settle"] ? "Turn off" : "Turn on"}</Button>
               <p className="text-xs text-muted">
                 On: confirmed payments are sent to MRR and the owner automatically. Off: they stay safely at their deposit addresses (rentals then
-                rely on the MRR balance you keep there).
+                use whatever balance MRR holds).
               </p>
             </form>
           </Card>

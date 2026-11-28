@@ -1,14 +1,13 @@
 import Decimal from "decimal.js";
 import type { Coin, Order, Payment, PrismaClient } from "@prisma/client";
 import { isPaidInFull } from "./btq/payments";
-import { confirmationsOf } from "./chain";
 import { coinHashrate, shortHashrate } from "./coin-format";
 import { getSettings, type Settings } from "./settings";
 
 // Where a customer's order is between "send your payment" and "mining", for the floating
-// tracker and the order page. Built from what is stored (NOWPayments' updates for BTC and
-// ETH, our node for BTQ), plus live block confirmations for BTC/ETH while they wait for
-// them, so it resumes exactly where it was after a reload, on another page or device.
+// tracker and the order page. Built from what the worker stores while it watches deposit
+// addresses (our node for BTQ, the public chain for BTC/ETH), so it resumes exactly where
+// it was after a reload, on another page or device.
 // An order can be paid in two parts (BTQ + BTC or ETH); each part has its own progress.
 
 export type PartState =
@@ -93,7 +92,6 @@ export interface ProgressOpts {
   btqConfirmations?: number;
   // Required for BTC/ETH paid to our own wallet.
   walletConfirmations?: { BTC: number; ETH: number };
-  live?: boolean;
 }
 
 export async function progressOf(order: OrderWith, opts: ProgressOpts = {}): Promise<Progress | null> {
@@ -117,13 +115,8 @@ export async function progressOf(order: OrderWith, opts: ProgressOpts = {}): Pro
       let confirmations: number | null = null;
       const ours = method === "BTQ" || p.gateway === "wallet";
       if (state === "seen") {
-        if (ours) {
-          confirmations = p.confirmations ?? 0;
-          inBlock = confirmations > 0;
-        } else if (opts.live !== false) {
-          const c = await confirmationsOf(method, p.txid);
-          if (c) ({ inBlock, confirmations } = c);
-        }
+        confirmations = p.confirmations ?? 0;
+        inBlock = confirmations > 0;
       }
       const due = dec(p.amountAsset);
       const got = dec(p.receivedAsset);

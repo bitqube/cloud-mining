@@ -14,7 +14,7 @@ function paymentUri(method: "BTC" | "ETH", address: string, amount: Decimal): st
   return method === "BTC" ? `bitcoin:${address}?amount=${amount.toFixed()}` : `ethereum:${address}?value=${amount.mul("1e18").toFixed(0)}`;
 }
 
-// A BTC or ETH payment through NOWPayments, until it is confirmed: where to send, how
+// A BTC or ETH payment to the order's own wallet address, until it is confirmed: where to send, how
 // much, how long the amount is held, and progress once the payment is seen.
 export async function CryptoPaymentCard({ payment, progress }: { payment: Payment; progress?: Progress | null }) {
   const method = payment.method as "BTC" | "ETH";

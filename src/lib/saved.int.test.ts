@@ -26,8 +26,10 @@ async function quoteFor(userId: string) {
   });
 }
 
-// Checkout with no money in MRR: refused as fully booked, after the details are validated.
+// Checkout in BTC with no wallet set up: refused, but only after the details are validated
+// (and remembered).
 async function tryCheckout(userId: string, details: { payoutAddress?: string; ownPool?: { host: string; port: string; user: string; pass: string } }) {
+  delete process.env.WALLET_BTC_XPUB;
   const q = await quoteFor(userId);
   return createOrderFromQuote(db, {
     quoteId: q.id,
@@ -36,9 +38,6 @@ async function tryCheckout(userId: string, details: { payoutAddress?: string; ow
     ownPool: details.ownPool,
     method: "BTC",
     btqWallet: null,
-    crypto: null,
-    ipnUrl: "https://cloud.test/hook",
-    mrrBalanceUsd: async () => new Decimal(0),
   });
 }
 
@@ -74,7 +73,7 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
 
   it("saves the payout address used at checkout, even when the order is refused", async () => {
     const u = await user();
-    await expect(tryCheckout(u.id, { payoutAddress: ADDR_A })).rejects.toThrow(/fully booked/);
+    await expect(tryCheckout(u.id, { payoutAddress: ADDR_A })).rejects.toThrow(/BTC payments are not available/);
     await expect(tryCheckout(u.id, { payoutAddress: ADDR_B })).rejects.toThrow(OrderError);
     await expect(tryCheckout(u.id, { payoutAddress: ADDR_A })).rejects.toThrow(OrderError);
     const { addresses, pools } = await savedFor(db, u.id, "BTQ");
@@ -94,7 +93,7 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
     const pool = { host: "stratum+tcp://btq.example-pool.io", port: "3333", user: "me.rig1", pass: "" };
     await expect(addPool(db, u.id, "BTQ", pool)).rejects.toThrow(/only be mined on our pool/);
     await db.coin.update({ where: { id: "BTQ" }, data: { ownPoolAllowed: true } });
-    await expect(tryCheckout(u.id, { ownPool: pool })).rejects.toThrow(/fully booked/);
+    await expect(tryCheckout(u.id, { ownPool: pool })).rejects.toThrow(/BTC payments are not available/);
     await addPool(db, u.id, "BTQ", { ...pool, user: "me.rig2" }, "Backup");
     const { addresses, pools } = await savedFor(db, u.id, "BTQ");
     expect(addresses).toEqual([]);
