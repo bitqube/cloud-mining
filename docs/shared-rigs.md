@@ -50,7 +50,7 @@ A package of 100% is a whole rig. It isn't shared: once paid, it gets its own ri
 
 ## Payments
 
-Customers pay in **BTC or ETH to our own wallet** (see [crypto-payments.md](crypto-payments.md)). While BTQ is on (Admin → BTQ), a fixed share of every price (`btq.sharePct`) is paid in BTQ to an address of the order's own and the rest in BTC or ETH; the share is lowered for an order if needed so the BTQ part stays within `btq.maxOrderUsd`. With BTQ off, the whole price is BTC or ETH. The order is paid once every part is confirmed. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
+Customers pay in **ETH to our own wallet** (see [crypto-payments.md](crypto-payments.md)); BTC is no longer offered at checkout (slow confirmations). While BTQ is on (Admin → BTQ), a customer may tick "Pay N% in BTQ" at checkout: that fixed share of the price (`btq.sharePct`, default 20) is then paid in BTQ to an address of the order's own and the rest in ETH; the share is lowered for an order if needed so the BTQ part stays within `btq.maxOrderUsd`. By default, and with BTQ off, the whole price is ETH. The order is paid once every part is confirmed. The BTQ page also shows node sync, wallet lock and keypool, the balance waiting for the sweep, and warns when the BTQ price hasn't been updated for a day.
 
 **No MRR balance check.** Orders are never refused over the MRR balance. A rental pays from whatever MRR holds (BTC or ETH); when that isn't enough, the rig waits while the customer's own payment reaches MRR from our wallet, then rents (see [crypto-payments.md](crypto-payments.md)).
 

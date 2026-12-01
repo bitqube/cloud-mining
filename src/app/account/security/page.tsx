@@ -29,6 +29,10 @@ export default async function SecurityPage({ searchParams }: { searchParams: Fla
   return (
     <Page title="Security">
       <Flash sp={sp} />
+      <p className="mb-6 text-sm text-muted">
+        Signed in as <span className="font-medium break-all text-text">{user.email}</span>
+        {user.emailVerifiedAt ? "" : " (not confirmed yet)"}. Emailed login codes are sent to this address.
+      </p>
       <div className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <Card title="Login codes">
           <div className="space-y-4 text-sm">

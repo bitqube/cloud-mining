@@ -7,8 +7,9 @@ import type { BtqWallet, Received } from "./wallet";
 
 // BTQ payments: each order gets its own address from the node's wallet and the customer
 // sends the quoted amount there. The worker watches those addresses and confirms the BTQ
-// part once enough has arrived with btq.confirmations confirmations. While BTQ is on, a
-// fixed share of every order (btq.sharePct) is paid in BTQ and the rest in BTC or ETH; the
+// part once enough has arrived with btq.confirmations confirmations. BTQ is optional: while
+// it is on, a customer may choose at checkout to pay a fixed share of the order
+// (btq.sharePct) in BTQ and the rest in ETH; by default the whole price is paid in ETH. The
 // order counts as paid once every part is confirmed.
 //
 // The BitQube network is small, so a payment can be reversed cheaply after confirming.
@@ -44,7 +45,7 @@ export function btqUnavailableReason(wallet: BtqWallet | null, settings: Setting
   return null;
 }
 
-// The share of this price to be paid in BTQ: btq.sharePct while BTQ can be used, lowered so
+// The share of this price a customer may pay in BTQ: btq.sharePct while BTQ can be used, lowered so
 // the BTQ part stays within btq.maxOrderUsd; 0 when BTQ is off or unavailable.
 export function btqShareFor(wallet: BtqWallet | null, settings: Settings, priceUsd: Decimal.Value): number {
   if (btqUnavailableReason(wallet, settings)) return 0;

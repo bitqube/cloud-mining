@@ -25,10 +25,11 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const settings = await getSettings(db);
   const minutes = Math.round((1440 * Number(quote.sharePct) * quote.days) / 100);
 
-  // While BTQ is on, a fixed share of the price is paid in BTQ (0 when off).
+  // The share of the price a customer may choose to pay in BTQ (0 while BTQ is off); the
+  // rest, or all of it, is paid in ETH.
   const price = Number(quote.priceUsd);
   const btqShare = btqShareFor(btqWalletFromEnv(), settings, quote.priceUsd.toString());
-  const cryptoOn = walletAccepts("BTC") || walletAccepts("ETH");
+  const cryptoOn = walletAccepts("ETH");
   const wholeRig = Number(quote.sharePct) >= 100;
   const kycBlock = kycBlockReason(settings, user);
   const saved = await savedFor(db, user.id, coin.id);

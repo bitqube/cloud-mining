@@ -42,8 +42,9 @@ export async function quoteAction(_: BuyState, form: FormData): Promise<BuyState
   redirect(`/buy/quote/${quoteId}`);
 }
 
-// What checkout offers for the part not paid in BTQ.
-const CHECKOUT_METHODS: PaymentMethod[] = ["BTC", "ETH"];
+// What checkout offers: ETH for the whole price, or for the part the customer does not
+// choose to pay in BTQ. (BTC is no longer offered: it confirms too slowly.)
+const CHECKOUT_METHODS: PaymentMethod[] = ["ETH"];
 
 export async function placeOrderAction(_: BuyState, form: FormData): Promise<BuyState> {
   const user = await requireUser();
@@ -73,6 +74,7 @@ export async function placeOrderAction(_: BuyState, form: FormData): Promise<Buy
       payoutAddress: String(form.get("payoutAddress") ?? ""),
       ownPool,
       method,
+      payBtq: form.get("payBtq") === "on",
       btqWallet: btqWalletFromEnv(),
       walletRate: (c) => assetUsd(c),
     });

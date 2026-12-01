@@ -14,10 +14,6 @@ type SavedPool = { id: string; label: string | null; host: string; port: number;
 const NEW = "new";
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-const METHODS = [
-  { id: "BTC", label: "Bitcoin", hint: "BTC, on the Bitcoin network" },
-  { id: "ETH", label: "Ethereum", hint: "ETH, on the Ethereum mainnet" },
-];
 
 export function CheckoutForm({
   quoteId,
@@ -39,7 +35,8 @@ export function CheckoutForm({
   cryptoOn: boolean;
 }) {
   const [state, action, pending] = useActionState(placeOrderAction, undefined);
-  const [method, setMethod] = useState("BTC");
+  // Everything is paid in ETH unless the customer chooses to pay the BTQ share in BTQ.
+  const [payBtq, setPayBtq] = useState(false);
   // The most recently used saved address or pool is picked by default.
   const [addressId, setAddressId] = useState(savedAddresses[0]?.id ?? NEW);
   const [address, setAddress] = useState("");
@@ -47,7 +44,7 @@ export function CheckoutForm({
   const [ownPool, setOwnPool] = useState(false);
   const pickedAddress = savedAddresses.find((a) => a.id === addressId);
   const pickedPool = savedPools.find((p) => p.id === poolId);
-  const share = btq.share;
+  const share = payBtq ? btq.share : 0;
   const left = useCountdown(expiresAt);
 
   // Same rounding as the server: the BTQ part rounds up to the cent, BTQ up to 0.01.
@@ -59,7 +56,7 @@ export function CheckoutForm({
     <form action={action} className="space-y-6">
       {state?.error && <Alert tone="error">{state.error}</Alert>}
       <input type="hidden" name="quoteId" value={quoteId} />
-      <input type="hidden" name="method" value={restUsd > 0 ? method : ""} />
+      <input type="hidden" name="method" value={restUsd > 0 ? "ETH" : ""} />
       <p className={cx("text-sm", left <= 60 ? "text-warn" : "text-muted")}>
         {left > 0
           ? `Price held for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
@@ -155,42 +152,46 @@ export function CheckoutForm({
         </div>
       )}
 
-      {share > 0 && (
-        <div className="rounded-lg border border-line bg-panel-2 px-3 py-3 text-sm">
-          <div className="flex items-end justify-between">
-            <span className="font-medium">Paid in BTQ ({share}%)</span>
-            <span className="num">{usd(btqUsd)}</span>
+      <div className="space-y-2">
+        <div className="text-sm font-medium">Payment</div>
+        {restUsd > 0 && (
+          <div className="rounded-lg border border-accent bg-accent/10 px-3 py-3 text-sm">
+            <div className="flex items-end justify-between">
+              <span className="font-semibold">Ethereum{share > 0 ? ` (${100 - share}%)` : ""}</span>
+              <span className="num">{usd(restUsd)}</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">ETH, on the Ethereum mainnet. The exact amount and address are shown after you place the order.</p>
           </div>
-          <p className="num mt-1 text-xs text-muted">
-            {btqCoins.toLocaleString("en-US", { maximumFractionDigits: 2 })} BTQ, sent to an address shown after you place the order.
-          </p>
-        </div>
-      )}
-
-      {restUsd > 0 && (
-        <div>
-          <div className="mb-2 flex items-end justify-between text-sm">
-            <span className="font-medium">{share > 0 ? `Pay the rest (${100 - share}%) with` : "Pay with"}</span>
-            <span className="num">{usd(restUsd)}</span>
+        )}
+        {share > 0 && (
+          <div className="rounded-lg border border-accent bg-accent/10 px-3 py-3 text-sm">
+            <div className="flex items-end justify-between">
+              <span className="font-semibold">BitQube ({share}%)</span>
+              <span className="num">{usd(btqUsd)}</span>
+            </div>
+            <p className="num mt-1 text-xs text-muted">
+              {btqCoins.toLocaleString("en-US", { maximumFractionDigits: 2 })} BTQ, sent to an address shown after you place the order.
+            </p>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {METHODS.map((m) => (
-              <button
-                type="button"
-                key={m.id}
-                onClick={() => setMethod(m.id)}
-                className={cx(
-                  "rounded-lg border px-3 py-3 text-left text-sm",
-                  method === m.id ? "border-accent bg-accent/10" : "border-line bg-panel-2 hover:border-muted",
-                )}
-              >
-                <div className="font-semibold">{m.label}</div>
-                <div className="text-xs text-muted">{m.hint}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+        {btq.share > 0 && (
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2.5 text-sm hover:border-muted">
+            <input
+              type="checkbox"
+              name="payBtq"
+              checked={payBtq}
+              onChange={(e) => setPayBtq(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span>
+              <span className="font-medium">Pay {btq.share}% in BTQ</span>
+              <span className="block text-xs text-muted">
+                Optional, if you hold BTQ. {btq.share >= 100 ? "The whole price is then paid in BTQ." : `The other ${100 - btq.share}% is still paid in ETH.`}
+              </span>
+            </span>
+          </label>
+        )}
+      </div>
 
       <div className="space-y-3 rounded-lg border border-warn/30 bg-warn/5 p-3 text-xs text-muted">
         <HashrateDisclaimer />
@@ -200,10 +201,10 @@ export function CheckoutForm({
         </label>
       </div>
 
-      {restUsd > 0 && !cryptoOn && <Alert tone="warn">BTC and ETH payments are not available right now. Please try again later.</Alert>}
+      {restUsd > 0 && !cryptoOn && <Alert tone="warn">ETH payments are not available right now. Please try again later.</Alert>}
 
       <Button className="w-full" disabled={pending || left <= 0 || (restUsd > 0 && !cryptoOn)}>
-        {pending ? "Placing order…" : `Place order · ${usd(priceUsd)}`}
+        {pending ? "Confirming…" : `Confirm order · ${usd(priceUsd)}`}
       </Button>
     </form>
   );

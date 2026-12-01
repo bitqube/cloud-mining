@@ -1,10 +1,10 @@
 # BTC and ETH payments (our own wallet)
 
-Customers pay the part of a price not paid in BTQ in **BTC or ETH**, straight to an address of the order's own in our wallet. Nobody in between holds the money. Code: `src/lib/wallet/` (keys, chain access, watching, settlement), `src/app/orders/[id]/crypto-payment.tsx` (payment card), `src/app/admin/wallet/page.tsx` (Admin → Wallet).
+Customers pay in **ETH** (the whole price, or the part they don't choose to pay in BTQ), straight to an address of the order's own in our wallet. Nobody in between holds the money. Code: `src/lib/wallet/` (keys, chain access, watching, settlement), `src/app/orders/[id]/crypto-payment.tsx` (payment card), `src/app/admin/wallet/page.tsx` (Admin → Wallet).
 
 ## Flow
 
-1. **Checkout.** The customer picks Bitcoin or Ethereum. The order gets the next address of the wallet (BTC `m/84'/0'/0'/0/i`, ETH `m/44'/60'/0'/0/i`) and the amount at the Coinbase spot price, rounded up, held for `wallet.paymentWindowMinutes` (30). Both are shown on the order page (with a QR code) and emailed.
+1. **Checkout.** Payment is in Ethereum (since 2026-11-30 Bitcoin is no longer offered at checkout: it confirms too slowly; the BTC wallet code stays for older orders). The order gets the next address of the wallet (BTC `m/84'/0'/0'/0/i`, ETH `m/44'/60'/0'/0/i`) and the amount at the Coinbase spot price, rounded up, held for `wallet.paymentWindowMinutes` (30). Both are shown on the order page (with a QR code) and emailed.
 2. **Watching.** The worker reads each open deposit address every minute: Bitcoin from mempool.space, Ethereum from a public node (publicnode.com). The tracker shows "n of m" confirmations.
 3. **Paid** once the full amount has `wallet.btcConfirmations` (2) or `wallet.ethConfirmations` (12) confirmations. Short, late or over-payments go to admins, as for BTQ; nothing late is accepted automatically.
 4. **Sent on** (when "Sending on" is ON in Admin → Wallet): the order's rig cost plus the slippage allowance goes to MRR's deposit address, the rest to the owner, network fees paid from the payment itself. Every transaction is signed and saved before it is broadcast, then followed until it confirms.

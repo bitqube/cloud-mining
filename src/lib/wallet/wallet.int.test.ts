@@ -195,7 +195,7 @@ describe.skipIf(!url)("our own BTC/ETH wallet (integration)", () => {
     const q = await db.quote.create({
       data: { userId: user.id, coinId: "BTQ", sharePct: 100, days: 1, rigMh: 1000, rigCostUsd: 30, hashrateMh: 1000, hours: 24, costUsd: 30, multiplier: 1.6, multiplierSource: "global", priceUsd: 100, expiresAt: new Date(Date.now() + 900_000) },
     });
-    const o = await createOrderFromQuote(db, { quoteId: q.id, userId: user.id, payoutAddress: CUSTOMER, method: "BTC", btqWallet, walletRate: async (c) => RATE[c] });
+    const o = await createOrderFromQuote(db, { quoteId: q.id, userId: user.id, payoutAddress: CUSTOMER, method: "BTC", payBtq: true, btqWallet, walletRate: async (c) => RATE[c] });
     const btc = await db.payment.findFirstOrThrow({ where: { orderId: o.id, method: "BTC" } });
     const btq = await db.payment.findFirstOrThrow({ where: { orderId: o.id, method: "BTQ" } });
     expect([btc.amountUsd.toFixed(2), btc.amountAsset!.toFixed(), btc.gateway]).toEqual(["80.00", "0.0008", "wallet"]);

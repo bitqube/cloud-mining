@@ -18,7 +18,7 @@ export interface Settings {
   "slots.minSlotMinutes": number; // shortest piece an order is split into (each costs a pool switch)
   "kyc.required": boolean; // customers must pass identity verification (Didit) before ordering
   "btq.enabled": boolean; // BTQ offered at checkout
-  "btq.sharePct": number; // share of every order's price paid in BTQ while BTQ is on; the rest in BTC/ETH
+  "btq.sharePct": number; // share of an order's price a customer may choose to pay in BTQ while BTQ is on; the rest in ETH
   "btq.usdRate": Decimal; // BTQ price, converts the BTQ part of a price (set by hand, or by the VinDAX feed)
   "btq.priceAuto": boolean; // keep btq.usdRate updated from VinDAX (lib/btq/price-feed)
   "btq.priceMinUsd": number; // the feed's price is not used below this (0 = no floor)

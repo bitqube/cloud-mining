@@ -219,7 +219,7 @@ export function BuyForm({
                 payment confirms, usually within minutes. They mine with your address on the pool around the clock for every day you buy, so
                 the pool pays what they find straight to your wallet. We email you when mining starts and when it ends.
               </p>
-              <p className="mt-3">Pay in Bitcoin or Ethereum.</p>
+              <p className="mt-3">Pay in Ethereum (ETH). If you hold BTQ, you can pay part of the price in BTQ at checkout.</p>
             </>
           ) : (
             <>
@@ -264,7 +264,7 @@ export function BuyForm({
 
         <div className="mt-auto hidden pt-6 lg:block">
           <Button disabled={pending || !daysNum || !sizeOk} className="w-full py-3">
-            {pending ? "Checking availability…" : "Get live price"}
+            {pending ? "Checking availability…" : "Place order"}
           </Button>
           <p className="mt-3 text-center text-[11px] text-muted">Price locks for 15 minutes. No charge until you pay.</p>
         </div>
@@ -280,7 +280,7 @@ export function BuyForm({
             <div className="text-[11px] text-muted">{estUsd !== null ? `≈ ${usd(estUsd)}` : "Price locks for 15 min"}</div>
           </div>
           <Button disabled={pending || !daysNum || !sizeOk} className="shrink-0 px-6 py-3">
-            {pending ? "Checking…" : "Get live price"}
+            {pending ? "Checking…" : "Place order"}
           </Button>
         </div>
       </div>

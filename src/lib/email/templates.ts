@@ -293,7 +293,7 @@ export function welcomeEmail(user: Pick<User, "name">): Content {
       {
         list: [
           ["Choose your hashrate", "Pick a coin, 1 GH/s or more, and how many days. You see the exact price before you pay, and it's held for 15 minutes."],
-          ["Pay in Bitcoin or Ethereum", "Rigs adding up to your hashrate are rented for you alone as soon as your payment confirms."],
+          ["Pay in Ethereum", "Rigs adding up to your hashrate are rented for you alone as soon as your payment confirms."],
           ["Mine to your wallet", "They mine around the clock with your address, and the pool pays you directly."],
         ],
       },

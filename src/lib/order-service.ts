@@ -34,8 +34,10 @@ export interface OrderInput {
   payoutAddress: string;
   // The customer's own pool, as typed; null = the coin's pool with payoutAddress as worker.
   ownPool?: { host: string; port: string; user: string; pass: string } | null;
-  // Pays the part not covered by BTQ (BTC or ETH at checkout); null when BTQ covers it all.
+  // Pays the part not covered by BTQ (ETH at checkout); null when BTQ covers it all.
   method: PaymentMethod | null;
+  // The customer chose to pay the BTQ share (btq.sharePct) in BTQ; otherwise all by `method`.
+  payBtq?: boolean;
   btqWallet?: BtqWallet | null;
   // BTC/ETH go to our own wallet (lib/wallet): the coin's USD price, to quote the amount.
   walletRate?: (c: Chain) => Promise<Decimal>;
@@ -91,8 +93,10 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
   // No MRR balance check: rentals use whatever balance MRR holds, and otherwise wait for
   // the customer's own payment to reach MRR (worker/jobs.ts rentRigDay).
 
-  // While BTQ is on, a fixed share of the price is paid in BTQ; the rest in BTC or ETH.
-  const share = btqShareFor(opts.btqWallet ?? null, settings, quote.priceUsd.toString());
+  // BTQ is optional: a customer who asks for it pays a fixed share of the price in BTQ
+  // (while BTQ is on) and the rest by `method`; everyone else pays the whole price by `method`.
+  const share = opts.payBtq ? btqShareFor(opts.btqWallet ?? null, settings, quote.priceUsd.toString()) : 0;
+  if (opts.payBtq && share <= 0) throw new OrderError("BTQ payments are not available right now. Please untick BTQ and pay in ETH.");
   const { btqUsd, restUsd } = splitPrice(quote.priceUsd.toString(), share);
   if (restUsd.gt(0) && opts.method === null) throw new OrderError("Choose how to pay.");
 

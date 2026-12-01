@@ -77,6 +77,7 @@ async function btqOrder(f: ReturnType<typeof fakeWallet>, priceUsd = 50, btqShar
     userId: user.id,
     payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY",
     method: "STRIPE",
+    payBtq: true,
     btqWallet: f.w,
   });
   const payment = await db.payment.findFirstOrThrow({ where: { orderId: order.id, method: "BTQ" } });
@@ -116,31 +117,38 @@ describe.skipIf(!url)("BTQ payments (integration)", () => {
     expect(placed.text).toContain(a.address);
   });
 
-  it("pays a fixed share in BTQ, less when the cap needs it, and none when BTQ is off or unpriced", async () => {
+  it("pays a fixed share in BTQ when asked, less when the cap needs it, and none when BTQ is off or unpriced", async () => {
     const f = fakeWallet();
     const btqPart = async (orderId: string) => (await db.payment.findFirst({ where: { orderId, method: "BTQ" } }))?.amountUsd.toFixed(2);
     const rest = async (orderId: string) => (await db.payment.findFirstOrThrow({ where: { orderId, method: "STRIPE" } })).amountUsd.toFixed(2);
-    const orderOnly = async (price: number, share: number) => {
+    const orderOnly = async (price: number, share: number, payBtq = true) => {
       await setting("btq.sharePct", String(share));
       const user = await db.user.create({ data: { email: `u${Date.now()}${Math.random()}@x.io`, passwordHash: "x" } });
       const quote = await db.quote.create({
         data: { userId: user.id, coinId: "BTQ", sharePct: 25, days: 1, rigMh: 1000, rigCostUsd: 40, hashrateMh: 250, hours: 24, costUsd: 10, multiplier: 3, multiplierSource: "global", priceUsd: price, expiresAt: new Date(Date.now() + 15 * 60_000) },
       });
-      return createOrderFromQuote(db, { quoteId: quote.id, userId: user.id, payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY", method: "STRIPE", btqWallet: f.w });
+      return createOrderFromQuote(db, { quoteId: quote.id, userId: user.id, payoutAddress: "BC2MHYXdTCtNSHhbxoPfra9hi2t2Vng5jY", method: "STRIPE", payBtq, btqWallet: f.w });
     };
     const a = await orderOnly(50, 20);
     expect(await btqPart(a.id)).toBe("10.00");
+    // BTQ is optional: a customer who doesn't ask for it pays the whole price the other way.
+    const plain = await orderOnly(50, 20, false);
+    expect(await btqPart(plain.id)).toBeUndefined();
+    expect(await rest(plain.id)).toBe("50.00");
     expect(await rest(a.id)).toBe("40.00");
     await setting("btq.maxOrderUsd", "15");
     const b = await orderOnly(100, 20); // 20% would be $20; the cap allows 15%
     expect(await btqPart(b.id)).toBe("15.00");
     await setting("btq.usdRate", "0");
-    const c = await orderOnly(50, 20);
+    // Asking for BTQ while it is unpriced or off is refused, not quietly turned into all-ETH.
+    await expect(orderOnly(50, 20)).rejects.toThrow(/BTQ payments are not available/);
+    const c = await orderOnly(50, 20, false);
     expect(await btqPart(c.id)).toBeUndefined();
     expect(await rest(c.id)).toBe("50.00");
     await setting("btq.usdRate", "0.01");
     await setting("btq.enabled", "false");
-    const d = await orderOnly(50, 20);
+    await expect(orderOnly(50, 20)).rejects.toThrow(/BTQ payments are not available/);
+    const d = await orderOnly(50, 20, false);
     expect(await btqPart(d.id)).toBeUndefined();
     expect(f.labels.size).toBe(2); // addresses only for the orders with a BTQ part
   });

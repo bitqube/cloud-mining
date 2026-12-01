@@ -9,7 +9,7 @@ import { networkStats } from "@/lib/network";
 const STEPS = [
   ["Choose your rig", "Pick a coin and how many days you want a full-power rig of your own, from one day to a month."],
   ["Lock a live price", "You see the exact price for the hashrate available right now, held for 15 minutes."],
-  ["Pay in crypto", "Bitcoin or Ethereum. Your rig is rented for you the moment payment confirms."],
+  ["Pay in crypto", "Ethereum (ETH), with part in BTQ if you like. Your rig is rented for you the moment payment confirms."],
   ["Mine to your wallet", "The rig mines on the pool with your address for the whole contract. The pool pays you directly."],
 ];
 
