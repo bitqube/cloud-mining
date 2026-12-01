@@ -16,8 +16,9 @@ import { bookMinutes, endSlot, type DayForSwitch, type WorkerDeps } from "./jobs
 // wanted), its owner's hardware fails, or it is offline. MRR refunds only on a support
 // ticket, and has no API to cancel a rental, so:
 //
-//   1. no hashrate for watchdog.idleMinutes → point it at the next pool port that suits its
-//      difficulty (free: changing a rental's pool costs nothing), and tell the customer;
+//   1. no hashrate for watchdog.idleMinutes, on MRR's meter and on our own pool's (see
+//      poolSeesRig) → point it at the next pool port that suits its difficulty (free:
+//      changing a rental's pool costs nothing), and tell the customer;
 //   2. still nothing on every suitable port → give up on it: its rig day ends, the time it
 //      didn't deliver is owed to its customers (Slot.owedMinutes), admins are told to open
 //      a refund ticket on MRR, customers are told a replacement is coming;
@@ -52,6 +53,25 @@ function untriedPorts(day: Day, r: Rental, target: StratumTarget): number[] {
   const ranked = rig?.optimal_diff ? rankPorts({ optimal_diff: rig.optimal_diff }, ports, Infinity) : ports.map((p) => p.port);
   const tried = new Set([...r.portsTried, r.port ?? target.port]);
   return ranked.filter((p) => !tried.has(p));
+}
+
+// MRR's meter can read zero for a rig that is mining: rental 5933612 was reported idle for
+// 20 minutes while our pool kept accepting its shares, and moving it cost 12 minutes of real
+// mining. So before acting, ask the pool. Its figure is per address, not per rig: what the
+// coin's other rented rigs deliver is taken off first, and the rest must be a fair part of
+// this rig's hashrate (the pool averages over ~10 minutes, so a rig that has just died
+// still shows a fading figure). Returns the MH/s the pool credits to this rig, or null.
+const POOL_SEES_RIG = 0.25;
+async function poolSeesRig(d: WorkerDeps, day: Day, r: Rental, target: StratumTarget): Promise<Decimal | null> {
+  if (!d.poolHashrate || target.host !== day.coin.poolHost) return null;
+  const poolMh = await d.poolHashrate(target.host, target.user);
+  if (!poolMh || poolMh.lte(0)) return null;
+  const others = await d.db.rental.aggregate({
+    _sum: { recentMh: true },
+    where: { id: { not: r.id }, status: "ACTIVE", abandonedAt: null, rigDay: { coinId: day.coinId } },
+  });
+  const mine = poolMh.sub(dec(others._sum.recentMh));
+  return mine.gte(dec(r.advertisedMh).mul(POOL_SEES_RIG)) ? mine : null;
 }
 
 const miningOrders = (day: Day) => [...new Map(day.slots.filter((s) => s.status === "MINING").map((s) => [s.orderId, s.order])).values()];
@@ -102,6 +122,11 @@ export async function watchRentals(d: WorkerDeps, now = new Date()): Promise<num
     if (now.getTime() - since < idleMs) continue;
 
     const target = currentTarget(day);
+    const seen = target ? await poolSeesRig(d, day, r, target) : null;
+    if (seen) {
+      d.log(`watchdog: rental ${r.externalId} reported idle, but the pool sees ~${seen.toFixed(0)} MH/s from it; left alone`);
+      continue;
+    }
     const next = target ? untriedPorts(day, r, target)[0] : undefined;
     if (target && next !== undefined) {
       await reconnect(d, day, r, target, next, now);

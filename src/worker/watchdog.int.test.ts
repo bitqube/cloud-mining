@@ -183,6 +183,39 @@ describe.skipIf(!url)("rental watchdog (integration)", () => {
     expect(f.pools.at(-1)?.target.port).toBe(10008);
   });
 
+  it("leaves a rig alone while the pool still sees its shares, whatever MRR reports", async () => {
+    const o = await paidOrder();
+    const f = fakeProvider();
+    const t0 = new Date(Date.now() - 3 * 3_600_000);
+    await rentAndStart(f, t0);
+    f.report("R1", 0);
+    let poolMh: number | null = 1100;
+    const asked: string[] = [];
+    const d: WorkerDeps = { ...deps(f.p), poolHashrate: async (host, user) => (asked.push(`${host} ${user}`), poolMh === null ? null : new Decimal(poolMh)) };
+    const pass = async (minutes: number) => {
+      await pollActiveRentals(d);
+      await watchRentals(d, new Date(t0.getTime() + minutes * M));
+    };
+    const moves = f.pools.length;
+
+    await pass(12);
+    await pass(28); // idle 16 min on MRR's meter, but the pool is being paid shares
+    await pass(60);
+    expect(f.pools.length).toBe(moves);
+    expect(asked.at(-1)).toBe(`pool.bitqube.org ${CUSTOMER}`);
+    expect(await db.rental.findFirstOrThrow()).toMatchObject({ portsTried: [], issueNotifiedAt: null, abandonedAt: null });
+    expect(await emails(o.id)).not.toContain("rig.reconnecting");
+
+    poolMh = 150; // only the fading tail of the pool's average: the rig really has stopped
+    await pass(62);
+    expect(f.pools.at(-1)).toMatchObject({ ids: ["R1"], target: { port: 10008 } });
+    expect(await emails(o.id)).toContain("rig.reconnecting");
+
+    poolMh = null; // pool not answering: MRR's word is all there is
+    await pass(80);
+    expect(f.pools.at(-1)?.target.port).toBe(10128);
+  });
+
   it("replaces at once when an admin approves it, without waiting for the refund", async () => {
     const o = await paidOrder();
     const f = fakeProvider();

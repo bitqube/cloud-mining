@@ -29,6 +29,9 @@ export interface WorkerDeps {
   // Which MRR balance pays a rental of this much (null = none covers it). Without it, the
   // provider's default currency is used and MRR refuses if the balance is short.
   rentalCurrency?: (needUsd: Decimal) => Promise<{ currency: MrrCurrency | null; balances: Array<{ currency: MrrCurrency; usd: Decimal }> }>;
+  // MH/s the pool itself has recently seen from this miner (null = can't tell). The watchdog
+  // checks it before believing a provider that says a rig delivers nothing.
+  poolHashrate?: (host: string, user: string) => Promise<Decimal | null>;
 }
 
 // The balance a rig day needs before we try to rent it: its expected cost (the ceiling

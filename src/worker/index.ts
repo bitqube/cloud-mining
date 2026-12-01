@@ -25,6 +25,7 @@ import {
   switchSlots,
   type WorkerDeps,
 } from "./jobs";
+import { poolMinerMh } from "../lib/pool-stats";
 import { replaceFailedRigs, watchRentals } from "./watchdog";
 
 // Slots switch on tick boundaries, so a slot starts at most one tick late.
@@ -36,7 +37,7 @@ const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
   const provider = buildMrrProvider();
-  const deps: WorkerDeps = { db, router: new ProviderRouter([provider]), provider, log, rentalCurrency: rentalCurrencyFor };
+  const deps: WorkerDeps = { db, router: new ProviderRouter([provider]), provider, log, rentalCurrency: rentalCurrencyFor, poolHashrate: poolMinerMh };
 
   // Our BTC/ETH wallet: watching needs only the public keys; sending on needs the seed
   // phrase, and only if it is the one those public keys came from.
