@@ -10,7 +10,7 @@ import { costPerDay, fillableSizes, freeMh, type BasketOptions, type MarketRig }
 import { quoteAction } from "./actions";
 
 type CoinChip = { id: string; name: string; algo: string };
-type CoinInfo = { id: string; name: string; unit: string; unitMh: number; rigMh: number };
+type CoinInfo = { id: string; name: string; algo: string; unit: string; unitMh: number; rigMh: number };
 // size: whole-rig packages only, how many times the coin's rig size the package is.
 type PlanCard = { id: string; name: string; sharePct: number; size: number; minutesPerDay: number; perDayUsd: number | null };
 
@@ -20,6 +20,11 @@ const DAYS = [1, 3, 7, 14, 30];
 // minus the 1% pool fee.
 const BLOCK_REWARD = 3.5;
 const POOL_FEE = 0.01;
+
+// Card label that fits every coin. Admin package names ("1 GH/s") were written for BitQube
+// and would be wrong on a TH/s coin, so the card says what the package is instead.
+const planLabel = (p: { sharePct: number; size: number }) =>
+  p.sharePct >= 100 ? `${p.size} rig${p.size === 1 ? "" : "s"}` : `${p.sharePct}% of a rig`;
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -131,7 +136,7 @@ export function BuyForm({
                   )}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium tracking-[0.14em] text-muted uppercase">{p.name}</span>
+                    <span className="text-[11px] font-medium tracking-[0.14em] text-muted uppercase">{planLabel(p)}</span>
                     <span className={cx("h-2 w-2 rotate-45 transition", on ? "bg-accent" : "bg-line-strong group-hover:bg-accent/60")} />
                   </div>
                   {p.sharePct >= 100 ? (
@@ -233,7 +238,7 @@ export function BuyForm({
               </p>
             </>
           )}
-          <HashrateDisclaimer className="mt-4 rounded-xl border border-warn/30 bg-warn/5 p-4 text-xs" />
+          <HashrateDisclaimer algo={coin.algo} className="mt-4 rounded-xl border border-warn/30 bg-warn/5 p-4 text-xs" />
         </div>
       </section>
 

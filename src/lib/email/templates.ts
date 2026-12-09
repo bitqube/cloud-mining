@@ -3,7 +3,7 @@ import type { Coin, Order, User } from "@prisma/client";
 import { coinHashrate, minutesLabel, shortHashrate } from "../coin-format";
 import { dateTime, usd } from "../format";
 import { poolMinerUrl } from "../coins";
-import { HASHRATE_DISCLAIMER_SHORT } from "../disclaimer";
+import { hashrateDisclaimerShort } from "../disclaimer";
 import { imgSrc } from "./images";
 import type { OutgoingEmail } from "./mailer";
 
@@ -292,7 +292,7 @@ export function welcomeEmail(user: Pick<User, "name">): Content {
       "Your account is ready. BitQube Cloud Mining rents real mining rigs for BitQube and other top coins and points them at a pool with your address, so what you mine lands straight in your own wallet. No hardware, no setup.",
       {
         list: [
-          ["Choose your hashrate", "Pick a coin, 1 GH/s or more, and how many days. You see the exact price before you pay, and it's held for 15 minutes."],
+          ["Choose your hashrate", "Pick a coin, how much hashrate and how many days. You see the exact price before you pay, and it's held for 15 minutes."],
           ["Pay in Ethereum", "Rigs adding up to your hashrate are rented for you alone as soon as your payment confirms."],
           ["Mine to your wallet", "They mine around the clock with your address, and the pool pays you directly."],
         ],
@@ -382,7 +382,7 @@ export interface OrderEmailExtra {
   waitForCredit?: boolean; // rig.replacing: the replacement is rented once the provider credits the failed rig
 }
 
-export type OrderForEmail = Order & { coin: Pick<Coin, "id" | "name" | "unit" | "unitMh"> };
+export type OrderForEmail = Order & { coin: Pick<Coin, "id" | "name" | "unit" | "unitMh"> & Partial<Pick<Coin, "algo">> };
 
 // A whole-rig order's one "slot" is its rig's whole rental, which can span days.
 const slotRows = (slots: Array<{ startsAt: Date; endsAt: Date }>, whole = false): Array<[string, string]> =>
@@ -397,6 +397,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
   const view = { label: "View order", url };
   const unit = { unit: order.coin.unit, unitMh: Number(order.coin.unitMh) };
   const coin = order.coin.name;
+  const disclaimer = hashrateDisclaimerShort(order.coin.algo);
   // A whole rig (100% package) is the customer's own; anything less shares one in slots.
   const whole = Number(order.sharePct?.toString() ?? 0) >= 100;
   const rate = (whole ? shortHashrate : coinHashrate)(order.hashrateMh, unit);
@@ -542,7 +543,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
             : `The shared ${coin} rig is rented. During your slot it mines with your ${order.poolHost ? "pool login" : "address as the worker"}, so the pool pays you directly. Times are in UTC.`,
           { stats },
           { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
-          { note: HASHRATE_DISCLAIMER_SHORT },
+          { note: disclaimer },
           { button: view },
         ],
       });
@@ -561,7 +562,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
           `The rig is mining ${coin} for you right now. The pool pays your ${order.poolHost ? "account" : "address"} directly, so there's nothing to claim.`,
           { rows: [...slotRows(extra.slots ?? [], whole), ...rows] },
           {
-            note: `Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. ${HASHRATE_DISCLAIMER_SHORT}`,
+            note: `Rigs take a minute or two to reach full speed after switching, and the hashrate a pool shows goes up and down with share luck. ${disclaimer}`,
           },
           watch ? { button: view, secondary: watch } : { button: view },
         ],
@@ -591,7 +592,7 @@ export function orderEmail(kind: OrderEmailKind, order: OrderForEmail, extra: Or
         heading: "Your rig is mining again",
         blocks: [
           `The rig is delivering hashrate again and mining ${coin} for you.`,
-          { note: HASHRATE_DISCLAIMER_SHORT },
+          { note: disclaimer },
           { rows },
           watch ? { button: view, secondary: watch } : { button: view },
         ],
@@ -715,7 +716,7 @@ export function sampleEmails(): Array<{ key: string; content: Content }> {
   const now = Date.now();
   const order = {
     id: "cmsample0000000000b7e4a91c",
-    coin: { id: "BTQ", name: "BitQube", unit: "MH/s", unitMh: "1" },
+    coin: { id: "BTQ", name: "BitQube", unit: "MH/s", unitMh: "1", algo: "kawpow" },
     sharePct: "100",
     hashrateMh: "2000",
     rigMh: "2000",

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Alert, ButtonLink, Card, Page, StatusBadge, cx } from "@/components/ui";
 import { poolMinerUrl } from "@/lib/coins";
-import { HASHRATE_DISCLAIMER_SHORT } from "@/lib/disclaimer";
+import { hashrateDisclaimerShort } from "@/lib/disclaimer";
 import { requireUser } from "@/lib/auth";
 import { coinHashrate, minutesLabel, shortHashrate } from "@/lib/coin-format";
 import { db } from "@/lib/db";
@@ -201,7 +201,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   </>
                 )}
               </p>
-              <p className="mt-2 text-xs text-muted">{HASHRATE_DISCLAIMER_SHORT}</p>
+              <p className="mt-2 text-xs text-muted">{hashrateDisclaimerShort(order.coin.algo)}</p>
               {!order.poolHost && order.coinId === "BTQ" && (
                 <ButtonLink href={poolMinerUrl(order.payoutAddress)} target="_blank" rel="noreferrer" variant="secondary" className="mt-3 w-full sm:w-auto">
                   View my mining on pool.bitqube.org ↗
