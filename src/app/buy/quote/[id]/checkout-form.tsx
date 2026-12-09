@@ -6,7 +6,7 @@ import { HashrateDisclaimer } from "@/components/hashrate-disclaimer";
 import { acceptDisclaimer } from "@/lib/disclaimer";
 import { placeOrderAction } from "../../actions";
 
-type CoinInfo = { id: string; name: string; algo: string; hint: string; ownPoolAllowed: boolean };
+type CoinInfo = { id: string; name: string; algo: string; hint: string; ownPoolAllowed: boolean; ownPoolRequired: boolean };
 type Btq = { share: number; rateUsd: number };
 type SavedAddress = { id: string; address: string; label: string | null };
 type SavedPool = { id: string; label: string | null; host: string; port: number; user: string; pass: string };
@@ -41,7 +41,8 @@ export function CheckoutForm({
   const [addressId, setAddressId] = useState(savedAddresses[0]?.id ?? NEW);
   const [address, setAddress] = useState("");
   const [poolId, setPoolId] = useState(savedPools[0]?.id ?? NEW);
-  const [ownPool, setOwnPool] = useState(false);
+  const [ownPoolPicked, setOwnPool] = useState(false);
+  const ownPool = coin.ownPoolRequired || ownPoolPicked;
   const pickedAddress = savedAddresses.find((a) => a.id === addressId);
   const pickedPool = savedPools.find((p) => p.id === poolId);
   const share = payBtq ? btq.share : 0;
@@ -63,7 +64,14 @@ export function CheckoutForm({
           : "This price has expired. Reload for a new one."}
       </p>
 
-      {coin.ownPoolAllowed && (
+      {coin.ownPoolRequired && (
+        <Alert tone="info">
+          {coin.name} is mined on your own pool account. Enter the stratum login from your pool (for example F2Pool, ViaBTC or Braiins):
+          the pool credits your account and pays you under its own rules and payout minimum.
+        </Alert>
+      )}
+
+      {coin.ownPoolAllowed && !coin.ownPoolRequired && (
         <div className="glass flex gap-1 rounded-2xl p-1 text-sm">
           {[
             [false, "Our pool"],
@@ -103,14 +111,14 @@ export function CheckoutForm({
           ) : (
             <>
               <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
-                <Field label="Pool host" hint="e.g. rvn.2miners.com">
+                <Field label="Pool host" hint="Your pool's stratum host, without stratum+tcp://">
                   <Input name="poolHost" required spellCheck={false} className="font-mono" />
                 </Field>
                 <Field label="Port">
                   <Input name="poolPort" type="number" min={1} max={65535} required className="num" />
                 </Field>
               </div>
-              <Field label="Username / worker" hint="Usually your address, optionally .worker">
+              <Field label="Username / worker" hint={coin.ownPoolRequired ? "Your pool account name, optionally .worker" : "Usually your address, optionally .worker"}>
                 <Input name="poolUser" required spellCheck={false} className="font-mono" />
               </Field>
               <Field label="Password" hint="Leave empty for x">

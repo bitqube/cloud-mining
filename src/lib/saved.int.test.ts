@@ -65,7 +65,7 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
     await db.$executeRawUnsafe(
       `TRUNCATE "Email","PasswordReset","OrderEvent","Rental","Slot","RigDay","Payment","Order","Quote","Session","PricingChange","User","Setting","Plan" CASCADE`,
     );
-    await db.coin.update({ where: { id: "BTQ" }, data: { enabled: true, poolHost: "pool.bitqube.org", poolPort: 10032, ownPoolAllowed: false } });
+    await db.coin.update({ where: { id: "BTQ" }, data: { enabled: true, poolHost: "pool.bitqube.org", poolPort: 10032, ownPoolAllowed: false, ownPoolRequired: false } });
   });
   afterAll(async () => {
     await db?.$disconnect();
@@ -101,6 +101,15 @@ describe.skipIf(!url)("saved details and contract sizes (integration)", () => {
       ["Backup", "btq.example-pool.io", 3333, "me.rig2", "x"],
       [null, "btq.example-pool.io", 3333, "me.rig1", "x"],
     ]);
+  });
+
+  it("refuses a payout address when the coin is own-pool only, and takes the customer's pool", async () => {
+    const u = await user();
+    await db.coin.update({ where: { id: "BTQ" }, data: { ownPoolAllowed: true, ownPoolRequired: true } });
+    await expect(tryCheckout(u.id, { payoutAddress: ADDR_A })).rejects.toThrow(/mined on your own pool account/);
+    const pool = { host: "btq.example-pool.io", port: "3333", user: "myaccount.rig1", pass: "" };
+    await expect(tryCheckout(u.id, { ownPool: pool })).rejects.toThrow(/BTC payments are not available/); // past the pool checks
+    expect((await savedFor(db, u.id, "BTQ")).addresses).toEqual([]);
   });
 
   it("lets only the owner remove a saved address", async () => {

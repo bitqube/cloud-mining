@@ -75,7 +75,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
     <Page title="Buy hashrate">
       <BuyForm
         coins={coins.map((c) => ({ id: c.id, name: c.name, algo: c.algo }))}
-        coin={{ id: coin.id, name: coin.name, algo: coin.algo, unit: coin.unit, unitMh: Number(coin.unitMh), rigMh: Number(coin.rigMh) }}
+        coin={{ id: coin.id, name: coin.name, algo: coin.algo, ownPoolRequired: coin.ownPoolRequired, unit: coin.unit, unitMh: Number(coin.unitMh), rigMh: Number(coin.rigMh) }}
         plans={plans.map((p) => ({
           id: p.id,
           name: p.name,

@@ -76,6 +76,7 @@ export async function createOrderFromQuote(db: PrismaClient, opts: OrderInput) {
     pool = parsed;
     address = "";
   } else {
+    if (coin.ownPoolRequired) throw new OrderError(`${coin.name} is mined on your own pool account. Enter your pool login.`);
     if (!isValidPayoutAddress(coin.id, address)) {
       throw new OrderError(`That is not a valid ${coin.name} address (${addressHint(coin.id)}).`);
     }

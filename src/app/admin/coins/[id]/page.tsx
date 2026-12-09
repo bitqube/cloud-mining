@@ -74,6 +74,17 @@ export default async function AdminCoin({
               <input type="checkbox" name="ownPoolAllowed" defaultChecked={coin.ownPoolAllowed} />
               Customers may use their own pool
             </label>
+            <label className="-mt-2 flex items-start gap-2 text-sm">
+              <input type="checkbox" name="ownPoolRequired" defaultChecked={coin.ownPoolRequired} className="mt-0.5" />
+              <span>
+                Own pool only
+                <span className="block text-xs text-muted">
+                  Customers must enter their own pool login; our pool isn&apos;t offered. For coins whose pools pay registered accounts or
+                  have payout thresholds a short contract never reaches (Bitcoin). The pool and house address above are still used for
+                  MRR&apos;s base profile and unsold time.
+                </span>
+              </span>
+            </label>
             {coin.portsByDifficulty && (
               <p className="-mt-2 text-xs text-muted">
                 Rigs are still chosen to suit our pool&apos;s difficulty ports. A customer&apos;s own pool gets the rig on the port they enter, so

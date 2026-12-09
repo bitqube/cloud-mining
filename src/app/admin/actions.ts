@@ -219,7 +219,9 @@ export async function saveCoinAction(form: FormData) {
       poolPort: port ? Number(port) : null,
       poolUser,
       poolPass: str(form, "poolPass") || "x",
-      ownPoolAllowed: form.get("ownPoolAllowed") === "on",
+      // Required implies allowed.
+      ownPoolAllowed: form.get("ownPoolAllowed") === "on" || form.get("ownPoolRequired") === "on",
+      ownPoolRequired: form.get("ownPoolRequired") === "on",
       houseAddress: house || null,
       mrrProfileId: str(form, "mrrProfileId") || null,
       sortOrder: Number(str(form, "sortOrder") || coin.sortOrder),

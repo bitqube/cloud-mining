@@ -192,6 +192,7 @@ model Coin {
   // BTQ on pool.bitqube.org: each rig gets the port matching its difficulty (POOL_PORTS).
   portsByDifficulty Boolean  @default(false)
   ownPoolAllowed    Boolean  @default(true) // customers may enter their own pool
+  ownPoolRequired   Boolean  @default(false) // customers must use their own pool (our pool is never offered)
   houseAddress      String? // unsold rig time mines here
   mrrProfileId      String? // MRR pool profile for this algorithm, needed to rent
   updatedAt         DateTime @updatedAt

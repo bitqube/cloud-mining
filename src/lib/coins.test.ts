@@ -19,6 +19,7 @@ const coin = (over: Partial<Coin> = {}): Coin => ({
   poolPass: "x",
   portsByDifficulty: false,
   ownPoolAllowed: true,
+  ownPoolRequired: false,
   houseAddress: "RVaG8KbMDWkQ4NRHcBxxkfuAgPWsUdNjJh",
   mrrProfileId: null,
   updatedAt: new Date(),

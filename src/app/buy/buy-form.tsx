@@ -10,7 +10,7 @@ import { costPerDay, fillableSizes, freeMh, type BasketOptions, type MarketRig }
 import { quoteAction } from "./actions";
 
 type CoinChip = { id: string; name: string; algo: string };
-type CoinInfo = { id: string; name: string; algo: string; unit: string; unitMh: number; rigMh: number };
+type CoinInfo = { id: string; name: string; algo: string; unit: string; unitMh: number; rigMh: number; ownPoolRequired: boolean };
 // size: whole-rig packages only, how many times the coin's rig size the package is.
 type PlanCard = { id: string; name: string; sharePct: number; size: number; minutesPerDay: number; perDayUsd: number | null };
 
@@ -221,8 +221,10 @@ export function BuyForm({
               <p>
                 <span className="font-medium text-text">How it works.</span> Full-power {coin.name} rigs adding up to {hashrateLabel} are set up
                 for you alone as soon as your
-                payment confirms, usually within minutes. They mine with your address on the pool around the clock for every day you buy, so
-                the pool pays what they find straight to your wallet. We email you when mining starts and when it ends.
+                payment confirms, usually within minutes. {coin.ownPoolRequired
+                  ? "They mine on your own pool account around the clock for every day you buy, and your pool pays you under its own rules. "
+                  : "They mine with your address on the pool around the clock for every day you buy, so the pool pays what they find straight to your wallet. "}
+                We email you when mining starts and when it ends.
               </p>
               <p className="mt-3">Pay in Ethereum (ETH). If you hold BTQ, you can pay part of the price in BTQ at checkout.</p>
             </>
@@ -237,6 +239,12 @@ export function BuyForm({
                 The rig is rented once enough of its day is sold, usually within hours; we email your slot times.
               </p>
             </>
+          )}
+          {coin.ownPoolRequired && (
+            <p className="mt-3">
+              <span className="font-medium text-text">You need your own {coin.name} pool account</span> (for example F2Pool, ViaBTC or
+              Braiins). You enter its login at checkout; the pool credits your account and pays out under its own minimum.
+            </p>
           )}
           <HashrateDisclaimer algo={coin.algo} className="mt-4 rounded-xl border border-warn/30 bg-warn/5 p-4 text-xs" />
         </div>

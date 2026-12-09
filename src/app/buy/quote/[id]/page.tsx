@@ -77,7 +77,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <CheckoutForm
               quoteId={quote.id}
               expiresAt={quote.expiresAt.toISOString()}
-              coin={{ id: coin.id, name: coin.name, algo: coin.algo, hint: addressHint(coin.id), ownPoolAllowed: coin.ownPoolAllowed }}
+              coin={{ id: coin.id, name: coin.name, algo: coin.algo, hint: addressHint(coin.id), ownPoolAllowed: coin.ownPoolAllowed, ownPoolRequired: coin.ownPoolRequired }}
               savedAddresses={saved.addresses.map((a) => ({ id: a.id, address: a.address, label: a.label }))}
               savedPools={saved.pools.map((p) => ({ id: p.id, label: p.label, host: p.host, port: p.port, user: p.poolUser, pass: p.poolPass }))}
               priceUsd={price}
