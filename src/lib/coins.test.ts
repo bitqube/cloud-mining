@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Coin } from "@prisma/client";
 import Decimal from "decimal.js";
 import { coinHashrate } from "./coin-format";
-import { coinProblems, houseTarget, isValidPayoutAddress, mrrProfileFor, orderTarget, parseOwnPool } from "./coins";
+import { coinProblems, houseTarget, isValidPayoutAddress, mrrProfileFor, orderTarget, parseOwnPool, parsePoolHost } from "./coins";
 
 const coin = (over: Partial<Coin> = {}): Coin => ({
   id: "RVN",
@@ -71,6 +71,25 @@ describe("pool targets", () => {
       pass: "x",
     });
     expect(parseOwnPool({ host: "localhost", port: "6060", user: "x", pass: "" }).ok).toBe(false);
+  });
+});
+
+describe("pool host", () => {
+  it("splits host:port and strips URL parts", () => {
+    expect(parsePoolHost("btc-asia.f2pool.com:1314", "1314")).toEqual({ ok: true, host: "btc-asia.f2pool.com", port: 1314 });
+    expect(parsePoolHost("btc-asia.f2pool.com:1314", "")).toEqual({ ok: true, host: "btc-asia.f2pool.com", port: 1314 });
+    expect(parsePoolHost(" stratum+tcp://BTC.F2Pool.com:3333/ ", null)).toEqual({ ok: true, host: "btc.f2pool.com", port: 3333 });
+    expect(parsePoolHost("stratum2+ssl://mine.ocean.xyz", 3334)).toEqual({ ok: true, host: "mine.ocean.xyz", port: 3334 });
+    expect(parsePoolHost("1.2.3.4", "3333")).toEqual({ ok: true, host: "1.2.3.4", port: 3333 });
+  });
+
+  it("refuses what MRR refuses", () => {
+    expect(parsePoolHost("btc.f2pool.com:1314", "3333").ok).toBe(false); // ports disagree
+    expect(parsePoolHost("btc.f2pool.com", "").ok).toBe(false);
+    expect(parsePoolHost("btc.f2pool.com", "70000").ok).toBe(false);
+    for (const h of ["localhost", "127.0.0.1", "10.0.0.5", "192.168.1.2", "172.20.0.1", "169.254.1.1", "[::1]", "2001:db8::1", "pool", "a..b.com", "pool.local"]) {
+      expect(parsePoolHost(h, "3333").ok, h).toBe(false);
+    }
   });
 });
 

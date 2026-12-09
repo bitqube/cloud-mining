@@ -10,7 +10,7 @@ import { smtpSender } from "@/lib/email/mailer";
 import { retryEmail } from "@/lib/email/outbox";
 import { testEmail } from "@/lib/email/templates";
 import Decimal from "decimal.js";
-import { coinProblems, houseTarget, isValidPayoutAddress } from "@/lib/coins";
+import { coinProblems, houseTarget, isValidPayoutAddress, parsePoolHost } from "@/lib/coins";
 import { sharedMrrApi } from "@/lib/providers";
 import { refreshBtqPrice } from "@/lib/btq/price-feed";
 import { adminSetStatus, markPaid } from "@/lib/order-service";
@@ -210,13 +210,23 @@ export async function saveCoinAction(form: FormData) {
     const port = str(form, "poolPort");
     const house = str(form, "houseAddress");
     if (house && !isValidPayoutAddress(id, house)) throw new Error(`The house address is not a valid ${coin.name} address.`);
+    // Host and port are checked together: a pasted "host:port" is split, and anything MRR
+    // would refuse later (URL bits, private addresses) is refused now. Both empty = no pool.
+    const rawHost = str(form, "poolHost");
+    let pool: { host: string; port: number } | null = null;
+    if (rawHost || port) {
+      if (!rawHost) throw new Error("Enter the pool host, or clear the port too.");
+      const parsed = parsePoolHost(rawHost, port);
+      if (!parsed.ok) throw new Error(parsed.error);
+      pool = parsed;
+    }
     const poolUser = str(form, "poolUser") || "{address}.{worker}";
     if (!poolUser.includes("{address}")) throw new Error("The pool username must contain {address}.");
     const data = {
       name: str(form, "name") || coin.name,
       rigMh: new Decimal(rigUnits).mul(coin.unitMh.toString()).toString(),
-      poolHost: str(form, "poolHost").replace(/^stratum\+(tcp|ssl):\/\//i, "") || null,
-      poolPort: port ? Number(port) : null,
+      poolHost: pool?.host ?? null,
+      poolPort: pool?.port ?? null,
       poolUser,
       poolPass: str(form, "poolPass") || "x",
       // Required implies allowed.
@@ -226,8 +236,6 @@ export async function saveCoinAction(form: FormData) {
       mrrProfileId: str(form, "mrrProfileId") || null,
       sortOrder: Number(str(form, "sortOrder") || coin.sortOrder),
     };
-    if (data.poolPort !== null && !(Number.isInteger(data.poolPort) && data.poolPort > 0 && data.poolPort < 65536))
-      throw new Error("Pool port must be 1–65535.");
     const updated = await db.coin.update({ where: { id }, data });
     const problems = coinProblems(updated);
     return problems.length && updated.enabled ? `Saved. Rigs can't be rented yet: ${problems.join(", ")}.` : "Saved.";

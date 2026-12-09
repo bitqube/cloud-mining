@@ -34,15 +34,53 @@ export function isValidPayoutAddress(coinId: string, address: string): boolean {
   return (ADDRESS[coinId]?.re ?? GENERIC).test(a);
 }
 
+// A pool's host and port as typed (by an admin or a customer), cleaned to what MRR accepts:
+// a public hostname or IPv4 address, and the port on its own. Pasted forms like
+// "stratum+tcp://btc.f2pool.com:1314/" are taken apart; a port in the host must agree
+// with the port field (or fills it when that is empty). MRR refuses local and private
+// addresses and IPv6, so those are refused here, before anything reaches MRR.
+export function parsePoolHost(rawHost: string, rawPort: string | number | null | undefined):
+  | { ok: true; host: string; port: number }
+  | { ok: false; error: string } {
+  let host = rawHost.trim().replace(/^[a-z0-9+]+:\/\//i, ""); // stratum+tcp://, stratum2+ssl://, tcp://…
+  host = host.replace(/[/?#].*$/, ""); // path or query after the host
+  if (host.startsWith("[") || (host.match(/:/g)?.length ?? 0) > 1) return { ok: false, error: "IPv6 pool addresses are not supported. Use the pool's hostname." };
+  let port = String(rawPort ?? "").trim();
+  const m = host.match(/^(.*):(\d*)$/);
+  if (m) {
+    host = m[1];
+    if (port && m[2] && Number(port) !== Number(m[2])) {
+      return { ok: false, error: `The pool host says port ${m[2]} but the port field says ${port}. Put just the hostname in the host field.` };
+    }
+    port ||= m[2];
+  }
+  host = host.toLowerCase();
+  if (!/^[a-z0-9.-]{3,253}$/.test(host) || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return { ok: false, error: "Enter the pool host as a hostname, e.g. btc.f2pool.com (no stratum+tcp://, no port)." };
+  }
+  if (isLocalHost(host)) return { ok: false, error: "The pool must be on the public internet: local and private addresses don't work." };
+  const n = Number(port);
+  if (!port || !Number.isInteger(n) || n < 1 || n > 65535) return { ok: false, error: "Enter the pool's stratum port (1–65535)." };
+  return { ok: true, host, port: n };
+}
+
+function isLocalHost(host: string): boolean {
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ip) return false;
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  if (ip.slice(1).some((x) => Number(x) > 255)) return true; // not a real address
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 // A customer's own pool, as typed at checkout. Returns an error message or the cleaned values.
 export function parseOwnPool(raw: { host: string; port: string; user: string; pass: string }):
   | { ok: true; host: string; port: number; user: string; pass: string }
   | { ok: false; error: string } {
-  const host = raw.host.trim().replace(/^stratum\+(tcp|ssl):\/\//i, "").replace(/\/+$/, "");
-  const port = Number(raw.port);
+  const hp = parsePoolHost(raw.host, raw.port);
+  if (!hp.ok) return hp;
+  const { host, port } = hp;
   const user = raw.user.trim();
-  if (!/^[a-z0-9.-]{3,253}$/i.test(host) || !host.includes(".")) return { ok: false, error: "Enter the pool host, e.g. rvn.2miners.com." };
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: "Enter the pool's stratum port." };
   if (!user || user.length > 200 || /\s/.test(user)) return { ok: false, error: "Enter your worker name / pool username." };
   const pass = raw.pass.trim() || "x";
   if (pass.length > 100 || /[\s\u0000-\u001f]/.test(pass)) return { ok: false, error: "The pool password can be up to 100 characters, without spaces." };
